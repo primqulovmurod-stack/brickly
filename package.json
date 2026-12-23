@@ -1,0 +1,11 @@
+{
+  "name": "brickly",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Brickly — quruvchilar uchun umumiy yechim (sotuv, shaxmatka, ombor, 3D)",
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "dependencies": {
+    "@vercel/blob": "^2.0.0"
+  }
+}

@@ -1,0 +1,5 @@
+# Lokal maʼlumotlar (foydalanuvchilar, shartnomalar) — repoga kirmasin
+data/
+node_modules/
+.vercel/
+.env*

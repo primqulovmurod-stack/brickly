@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brickly — quruvchilar uchun umumiy yechim</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="logo"><span class="logo-mark">B</span> Brickly</div>
+  <nav id="nav">
+    <a href="#/dashboard" data-r="dashboard"><i>▦</i> Dashboard</a>
+    <a href="#/projects" data-r="projects"><i>⌂</i> Obyektlar</a>
+    <a href="#/shaxmatka" data-r="shaxmatka"><i>▤</i> Shaxmatka</a>
+    <a href="#/view3d" data-r="view3d"><i>◈</i> 3D bino</a>
+    <a href="#/crm" data-r="crm"><i>☏</i> CRM · Lidlar</a>
+    <a href="#/deals" data-r="deals"><i>₴</i> Shartnoma · Toʻlov</a>
+    <a href="#/warehouse" data-r="warehouse"><i>▣</i> Ombor</a>
+    <a href="#/users" data-r="users"><i>☺</i> Foydalanuvchilar</a>
+  </nav>
+  <div class="side-foot">
+    <div class="me-wrap">
+      <div class="me-menu" id="meMenu">
+        <button id="btnPass">🔑 Parolni oʻzgartirish</button>
+        <button id="btnLogout" class="danger">⎋ Chiqish</button>
+      </div>
+      <button class="me" id="meBtn" aria-haspopup="true" aria-expanded="false"><span id="meBox"></span><span class="caret">▴</span></button>
+    </div>
+  </div>
+</aside>
+<main>
+  <header class="topbar">
+    <h1 id="pageTitle">Dashboard</h1>
+    <div class="top-right"><span id="saveState" class="save-state"></span><span class="today" id="todayLbl"></span></div>
+  </header>
+  <section id="view"></section>
+</main>
+<div id="auth" class="auth"></div>
+<div id="drawer" class="drawer"></div>
+<div id="modal" class="modal-bg"></div>
+<div id="toast" class="toast"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
