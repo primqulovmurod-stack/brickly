@@ -911,7 +911,7 @@ function showLogin(msg) {
 }
 function showSetup() {
   const a = authCard(`<h2>Birinchi sozlash</h2><div class="muted">Administrator (rahbar) hisobini yarating. Keyin xodimlarni “Foydalanuvchilar” boʻlimida qoʻshasiz.</div>
-    <form id="sf">${setupNeedCode ? '<label>Sozlash kodi (Vercel → Settings → Environment Variables → BRICKLY_SETUP_CODE)<input name="code" required autocomplete="off"></label>' : ''}
+    <form id="sf">${setupNeedCode ? '<label>Sozlash kodi (Vercel → loyiha → Logs, “BRICKLY SETUP CODE” qatori)<input name="code" required autocomplete="off"></label>' : ''}
     <label>Login<input name="login" required pattern="[a-z0-9._\\-]{3,32}" placeholder="masalan: rahbar" autocomplete="username"></label>
     <label>Parol (kamida 8 belgi)<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
     <div class="auth-err" id="serr"></div><button class="btn primary">Yaratish va kirish</button></form>`);

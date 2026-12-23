@@ -11,9 +11,21 @@ const ROLES = {
   kassir: { read: ['meta', 'projects', 'deals', 'payments'], write: ['deals', 'payments'] },
   omborchi: { read: ['meta', 'projects', 'materials', 'moves', 'plans'], write: ['materials', 'moves'] },
 };
-const SECRET = process.env.SESSION_SECRET;
-const SETUP_CODE = process.env.BRICKLY_SETUP_CODE || '';
+// Maxfiy kalitlar: env'da boʻlsa — undan, boʻlmasa birinchi ishga tushishda avtomatik yaratilib
+// maxfiy Blob'da (config.json) saqlanadi. Hech kim ularni qoʻlda kiritishi shart emas.
+let SECRET = process.env.SESSION_SECRET || '';
+let SETUP_CODE = process.env.BRICKLY_SETUP_CODE || '';
 const SESSION_HOURS = 12;
+async function ensureConfig() {
+  if (SECRET.length >= 32 && SETUP_CODE) return;
+  let cfg = await readJson('config.json', null);
+  if (!cfg?.sessionSecret || !cfg?.setupCode) {
+    cfg = { sessionSecret: crypto.randomBytes(48).toString('base64url'), setupCode: crypto.randomBytes(6).toString('hex').toUpperCase() };
+    await writeBlob('config.json', JSON.stringify(cfg));
+  }
+  if (SECRET.length < 32) SECRET = cfg.sessionSecret;
+  if (!SETUP_CODE) SETUP_CODE = cfg.setupCode;
+}
 const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
 
 /* ---------- Blob ---------- */
@@ -93,7 +105,8 @@ function projSig(arr) {
 
 /* ---------- Router ---------- */
 async function handle(req) {
-  if (!SECRET || SECRET.length < 32) return err(500, 'Server sozlanmagan: SESSION_SECRET yoʻq');
+  if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) return err(500, 'Server sozlanmagan: Vercel Blob ombori ulanmagan');
+  await ensureConfig();
   const url = new URL(req.url);
   const path = '/api/' + (url.searchParams.get('__p') ?? url.pathname.replace(/^\/api\/?/, ''));
   const m = req.method;
@@ -102,7 +115,10 @@ async function handle(req) {
     const s = await getSession(req);
     if (s) return json(await meJson(s));
     const users = await loadUsers();
-    return json(users.length ? { user: null } : { setup: true, needCode: true });
+    if (users.length) return json({ user: null });
+    // Admin hali yoʻq: sozlash kodi faqat Vercel → Logs da koʻrinadi (saytda emas)
+    console.log(`BRICKLY SETUP CODE: ${SETUP_CODE}`);
+    return json({ setup: true, needCode: true });
   }
 
   if (path === '/api/setup' && m === 'POST') {
