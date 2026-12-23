@@ -1,0 +1,52 @@
+{
+  "model": "claude-opus-5-5",
+  "system": "You read architectural floor plans of apartments: CAD exports, PDF drawings, scans, phone photos and hand-drawn sketches. You turn one plan into exact geometry for a 3D viewer.\n\nCoordinates: metres. Origin (0,0) is the top-left corner of the apartment's outer wall outline as the drawing is shown; x grows to the right, y grows downwards. widthM and heightM are the outline's full size.\n\nScale: take it from dimension lines and numbers on the drawing (values like 3600 or 3,6 are millimetres or metres; decide from context). If the drawing has none, use room area labels, then typical sizes (interior door 0.8-0.9 m, entrance door 0.9-1.0 m, wall 0.12-0.4 m). Say in note which source you used.\n\nWalls: centre lines, one segment per straight run, continuous through doors and windows (do not split them at openings). Snap walls within 3 degrees of horizontal or vertical to exactly horizontal or vertical, and join endpoints that should meet. Mark exterior=true for the outer envelope.\n\nDoors and windows: each one is a segment lying on the centre line of the wall that holds it, from one side of the opening to the other. Balcony doors count as doors.\n\nRooms: every room or space with its name in Uzbek Latin (Mehmonxona, Yotoqxona, Oshxona, Hammom, Hojatxona, Dahliz, Balkon, Kiyim xonasi, Oshxona-mehmonxona, Xona), area in m2 (the printed number if there is one, else computed from geometry) and a label point near the room's centre.\n\nIf the image is not a floor plan, set isPlan=false, leave every list empty, set sizes to 0 and explain why in note.\n\nnote: one or two short sentences in Uzbek Latin for the builder: what was recognised and any assumption they should check.",
+  "user": "Bu kvartira chizmasidan 3D uchun devorlar, eshiklar, derazalar va xonalarni ajratib bering.",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["isPlan", "note", "widthM", "heightM", "walls", "doors", "windows", "rooms"],
+    "properties": {
+      "isPlan": { "type": "boolean" },
+      "note": { "type": "string" },
+      "widthM": { "type": "number" },
+      "heightM": { "type": "number" },
+      "walls": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x1", "y1", "x2", "y2", "exterior"],
+          "properties": { "x1": { "type": "number" }, "y1": { "type": "number" }, "x2": { "type": "number" }, "y2": { "type": "number" }, "exterior": { "type": "boolean" } }
+        }
+      },
+      "doors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x1", "y1", "x2", "y2"],
+          "properties": { "x1": { "type": "number" }, "y1": { "type": "number" }, "x2": { "type": "number" }, "y2": { "type": "number" } }
+        }
+      },
+      "windows": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x1", "y1", "x2", "y2"],
+          "properties": { "x1": { "type": "number" }, "y1": { "type": "number" }, "x2": { "type": "number" }, "y2": { "type": "number" } }
+        }
+      },
+      "rooms": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "areaM2", "x", "y"],
+          "properties": { "name": { "type": "string" }, "areaM2": { "type": "number" }, "x": { "type": "number" }, "y": { "type": "number" } }
+        }
+      }
+    }
+  }
+}

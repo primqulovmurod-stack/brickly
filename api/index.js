@@ -3,6 +3,8 @@
 // Internetda XAVFSIZ rejim: parol majburiy, birinchi admin faqat BRICKLY_SETUP_CODE bilan yaratiladi.
 import { get, put } from '@vercel/blob';
 import crypto from 'node:crypto';
+import Anthropic from '@anthropic-ai/sdk';
+import PLAN_AI from './plan-ai.json' with { type: 'json' };
 
 const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans'];
 const ROLES = {
@@ -84,9 +86,13 @@ const json = (obj, status = 200, headers = {}) => new Response(typeof obj === 's
 });
 const err = (status, msg) => json({ error: msg }, status);
 const publicUser = u => ({ login: u.login, name: u.name, role: u.role, active: !!u.active });
+// Profil (ism, familiya, rasm) — profiles.json: { login: { first, last, name, photo } }
+const loadProfiles = () => readJson('profiles.json', {});
 async function meJson(s) {
-  const staff = (await loadUsers()).filter(u => u.active).map(u => ({ name: u.name, role: u.role }));
-  return { user: { login: s.login, name: s.name, role: s.role }, perms: ROLES[s.role], staff };
+  const [users, profs] = await Promise.all([loadUsers(), loadProfiles()]);
+  const staff = users.filter(u => u.active).map(u => ({ name: u.name, role: u.role }));
+  const p = profs[s.login] || {};
+  return { user: { login: s.login, name: p.name || s.name, role: s.role, first: p.first || '', last: p.last || '', photo: p.photo || '' }, perms: ROLES[s.role], staff };
 }
 async function body(req) { try { return await req.json(); } catch { return {}; } }
 
@@ -155,6 +161,61 @@ async function handle(req) {
     return json({ ok: true }, 200, { 'Set-Cookie': 'bsid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
   }
 
+  // Fayl yuklash (3D mebel .glb, rasmlar) — maxfiy Blob, faqat tizimdagilar oʻqiydi
+  if (path === '/api/upload' && m === 'POST') {
+    if (!ROLES[s.role].write.includes('plans')) return err(403, 'Ruxsat yoʻq');
+    const ext = (String(url.searchParams.get('name') || '').toLowerCase().match(/\.(png|jpe?g|webp|glb)$/) || [])[1];
+    if (!ext) return err(400, 'Faqat rasm (png, jpg, webp) yoki 3D model (glb)');
+    const buf = Buffer.from(await req.arrayBuffer());
+    if (!buf.length) return err(400, 'Fayl boʻsh');
+    if (buf.length > 4.4e6) return err(413, 'Fayl 4.4 MB dan katta — modelni siqing (meshopt/Draco)');
+    const file = crypto.randomBytes(8).toString('hex') + '.' + ext;
+    await put('uploads/' + file, buf, { access: 'private', addRandomSuffix: false, contentType: ext === 'glb' ? 'model/gltf-binary' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
+    await log(s, `fayl yukladi: ${file}`);
+    return json({ url: '/api/file?f=' + file });
+  }
+  if (path === '/api/file' && m === 'GET') {
+    const f = String(url.searchParams.get('f') || '');
+    if (!/^[a-f0-9]{16}\.(png|jpe?g|webp|glb)$/.test(f)) return err(404, 'Topilmadi');
+    const r = await get('uploads/' + f, { access: 'private' }).catch(() => null);
+    if (!r || r.statusCode !== 200) return err(404, 'Topilmadi');
+    return new Response(r.stream, { headers: { 'Content-Type': r.blob.contentType || 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable' } });
+  }
+
+  // Chizma → 3D: Claude chizmadan devor/eshik/deraza/xonalarni ajratadi (kalit faqat serverda)
+  if (path === '/api/plan-ai' && m === 'POST') {
+    if (!ROLES[s.role].write.includes('plans')) return err(403, 'Ruxsat yoʻq');
+    if (!process.env.ANTHROPIC_API_KEY) return err(503, 'AI ulanmagan: Vercel → Settings → Environment Variables ga ANTHROPIC_API_KEY qoʻshing va qayta deploy qiling');
+    const b = await body(req);
+    const mt = String(b.mediaType || ''), data = String(b.data || '');
+    const IMG = ['image/png', 'image/jpeg', 'image/webp'];
+    if (![...IMG, 'application/pdf'].includes(mt) || !data || data.length > 4.2e6 || !/^[A-Za-z0-9+/=]+$/.test(data)) return err(400, 'Rasm (png, jpg, webp) yoki PDF, 3 MB gacha');
+    const src = { type: 'base64', media_type: mt, data };
+    const hint = String(b.hint || '').slice(0, 300);
+    const client = new Anthropic();
+    try {
+      const r = await client.beta.messages.create({
+        model: PLAN_AI.model, max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        system: PLAN_AI.system,
+        output_config: { effort: 'high', format: { type: 'json_schema', schema: PLAN_AI.schema } },
+        messages: [{ role: 'user', content: [mt === 'application/pdf' ? { type: 'document', source: src } : { type: 'image', source: src }, { type: 'text', text: PLAN_AI.user + (hint ? `\nQoʻshimcha: ${hint}` : '') }] }],
+      });
+      if (r.stop_reason === 'refusal') return err(422, 'AI bu faylni tahlil qilmadi');
+      if (r.stop_reason === 'max_tokens') return err(422, 'Chizma juda murakkab — qismlarga boʻlib yuklang');
+      const txt = r.content.find(c => c.type === 'text')?.text;
+      let plan; try { plan = JSON.parse(txt); } catch { return err(502, 'AI javobini oʻqib boʻlmadi'); }
+      await log(s, `AI chizma tahlili: ${plan.walls?.length || 0} devor, ${plan.rooms?.length || 0} xona`);
+      return json(plan);
+    } catch (e) {
+      console.error('plan-ai', e?.status, e?.message);
+      if (e instanceof Anthropic.AuthenticationError) return err(503, 'ANTHROPIC_API_KEY notoʻgʻri');
+      if (e instanceof Anthropic.RateLimitError) return err(429, 'AI band — birozdan keyin qayta urinib koʻring');
+      if (e instanceof Anthropic.APIError) return err(502, 'AI xatosi: ' + (e.message || e.status));
+      throw e;
+    }
+  }
+
   if ((path === '/api/db' || path === '/api/ver') && m === 'GET') {
     const secs = ROLES[s.role].read;
     const blobs = await Promise.all(secs.map(sec => readBlob(secPath(sec))));
@@ -193,6 +254,21 @@ async function handle(req) {
     if (String(b.new || '').length < 8) return err(400, 'Yangi parol kamida 8 belgi');
     u.salt = newSalt(); u.hash = hashPw(b.new, u.salt); await saveUsers(users); await log(s, 'parolni oʻzgartirdi');
     return json({ ok: true });
+  }
+
+  if (path === '/api/profile' && m === 'POST') {
+    const b = await body(req);
+    const first = String(b.first || '').trim(), last = String(b.last || '').trim(), photo = String(b.photo || '');
+    if (!first || first.length > 40 || last.length > 40) return err(400, 'Ism 1–40 belgi, familiya 40 belgigacha');
+    if (photo && (photo.length > 150000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) return err(400, 'Rasm notoʻgʻri yoki juda katta');
+    const name = `${first} ${last}`.trim();
+    const profs = await loadProfiles();
+    profs[s.login] = { first, last, name, photo };
+    await writeBlob('profiles.json', JSON.stringify(profs));
+    const users = await loadUsers(); const u = users.find(x => x.login === s.login);
+    if (u && u.name !== name) { u.name = name; await saveUsers(users); }
+    await log(s, 'profilni yangiladi');
+    return json(await meJson(s));
   }
 
   if (path === '/api/users' || path === '/api/log') {

@@ -5,6 +5,7 @@ $Demo = -not $Secure
 # Brickly — Node/Python talab qilmaydigan localhost server (Windows PowerShell 5.1)
 # Login, sessiyalar va rollar boʻyicha maʼlumot boʻlimlariga ruxsat.
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $root     = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pub      = Join-Path $root 'public'
 $dataDir  = Join-Path $root 'data'
@@ -18,7 +19,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $mime = @{
   '.html' = 'text/html; charset=utf-8'; '.js' = 'application/javascript; charset=utf-8'
   '.css' = 'text/css; charset=utf-8'; '.json' = 'application/json; charset=utf-8'
-  '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.webp' = 'image/webp'
+  '.glb' = 'model/gltf-binary'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.webp' = 'image/webp'
   '.svg' = 'image/svg+xml'; '.ico' = 'image/x-icon'; '.gif' = 'image/gif'; '.md' = 'text/plain; charset=utf-8'
 }
 
@@ -101,9 +102,20 @@ function StartSession($ctx, $u) {
   return $sessions[$tok]
 }
 function DropSessions([string]$login) { foreach ($k in @($sessions.Keys)) { if ($sessions[$k].login -eq $login) { $sessions.Remove($k) } } }
+# Profil (ism, familiya, rasm) — har bir login uchun data/profiles.json da
+$profFile = Join-Path $dataDir 'profiles.json'
+function LoadProfiles {
+  if (-not (Test-Path $profFile)) { return @() }
+  $t = [IO.File]::ReadAllText($profFile, $utf8)
+  if (-not $t.Trim()) { return }
+  foreach ($x in ($t | ConvertFrom-Json)) { $x }   # elementlarni bittadan chiqaramiz (PS 5.1 massivni bitta obyekt qilib beradi)
+}
 function MeJson($s) {
   $staff = @(LoadUsers | Where-Object { $_.active } | ForEach-Object { [ordered]@{ name = $_.name; role = $_.role } })
-  J ([ordered]@{ user = [ordered]@{ login = $s.login; name = $s.name; role = $s.role }; perms = $ROLES[$s.role]; staff = $staff })
+  $p = LoadProfiles | Where-Object { $_.login -eq $s.login } | Select-Object -First 1
+  $nm = if ($p -and $p.name) { $p.name } else { $s.name }
+  $user = [ordered]@{ login = $s.login; name = $nm; role = $s.role; first = "$($p.first)"; last = "$($p.last)"; photo = "$($p.photo)" }
+  J ([ordered]@{ user = $user; perms = $ROLES[$s.role]; staff = $staff })
 }
 
 # Konsol oynasiga bosilganda QuickEdit (belgilash) rejimi serverni qotirib qoʻymasligi uchun uni oʻchiramiz
@@ -242,6 +254,22 @@ try {
           elseif ("$($b.new)".Length -lt 6) { SendErr $ctx 400 'Yangi parol kamida 6 belgi' }
           else { $u.salt = RandB64 16; $u.hash = HashPw $b.new $u.salt; SaveUsers $users; Log $s 'parolni oʻzgartirdi'; SendText $ctx 200 '{"ok":true}' }
         }
+        elseif ($path -eq '/api/profile' -and $m -eq 'POST') {
+          $b = (ReadBody $req) | ConvertFrom-Json
+          $first = "$($b.first)".Trim(); $last = "$($b.last)".Trim(); $photo = "$($b.photo)"
+          if (-not $first -or $first.Length -gt 40 -or $last.Length -gt 40) { SendErr $ctx 400 'Ism 1–40 belgi, familiya 40 belgigacha' }
+          elseif ($photo -and ($photo.Length -gt 150000 -or $photo -notmatch '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')) { SendErr $ctx 400 'Rasm notoʻgʻri yoki juda katta' }
+          else {
+            $name = "$first $last".Trim()
+            $list = @(LoadProfiles | Where-Object { $_.login -ne $s.login }) + @([pscustomobject]@{ login = $s.login; first = $first; last = $last; name = $name; photo = $photo })
+            [IO.File]::WriteAllText($profFile, (ConvertTo-Json -InputObject @($list) -Depth 4), $utf8)
+            $u = $users | Where-Object { $_.login -eq $s.login } | Select-Object -First 1
+            if ($u) { $u.name = $name; SaveUsers $users }
+            $s.name = $name
+            Log $s 'profilni yangiladi'
+            SendText $ctx 200 (MeJson $s)
+          }
+        }
         elseif ($path -eq '/api/users' -and $s.role -ne 'admin') { SendErr $ctx 403 'Faqat administrator' }
         elseif ($path -eq '/api/users' -and $m -eq 'GET') { SendText $ctx 200 (J @($users | ForEach-Object { PublicUser $_ })) }
         elseif ($path -eq '/api/users' -and $m -eq 'POST') {
@@ -276,11 +304,56 @@ try {
             SendText $ctx 200 (J @($lines))
           }
         }
+        elseif ($path -eq '/api/plan-ai' -and $m -eq 'POST') {
+          # Chizma → 3D: Claude (Messages API, toʻgʻridan-toʻgʻri HTTPS). Kalit faqat muhit oʻzgaruvchisida.
+          if ($ROLES[$s.role].write -notcontains 'plans') { SendErr $ctx 403 'Ruxsat yoʻq' }
+          elseif (-not $env:ANTHROPIC_API_KEY) { SendErr $ctx 503 'AI ulanmagan: serverni ANTHROPIC_API_KEY muhit oʻzgaruvchisi bilan ishga tushiring' }
+          else {
+            $b = ReadBody $req | ConvertFrom-Json
+            $mt = [string]$b.mediaType; $data = [string]$b.data
+            if (@('image/png', 'image/jpeg', 'image/webp', 'application/pdf') -notcontains $mt -or -not $data -or $data.Length -gt 4200000 -or $data -notmatch '^[A-Za-z0-9+/=]+$') { SendErr $ctx 400 'Rasm (png, jpg, webp) yoki PDF, 3 MB gacha' }
+            else {
+              $cfg = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'api\plan-ai.json'), $utf8) | ConvertFrom-Json
+              $kind = if ($mt -eq 'application/pdf') { 'document' } else { 'image' }
+              $hint = ([string]$b.hint); if ($hint.Length -gt 300) { $hint = $hint.Substring(0, 300) }
+              $text = $cfg.user; if ($hint) { $text += "`nQoʻshimcha: $hint" }
+              $payload = [ordered]@{
+                model = $cfg.model; max_tokens = 16000; fallbacks = 'default'; system = $cfg.system
+                output_config = [ordered]@{ effort = 'high'; format = [ordered]@{ type = 'json_schema'; schema = $cfg.schema } }
+                messages = @(@{ role = 'user'; content = @(
+                  [ordered]@{ type = $kind; source = [ordered]@{ type = 'base64'; media_type = $mt; data = $data } },
+                  [ordered]@{ type = 'text'; text = $text }) })
+              }
+              $wr = [Net.HttpWebRequest]::Create('https://api.anthropic.com/v1/messages')
+              $wr.Method = 'POST'; $wr.ContentType = 'application/json'; $wr.Timeout = 300000; $wr.ReadWriteTimeout = 300000
+              $wr.Headers.Add('x-api-key', $env:ANTHROPIC_API_KEY)
+              $wr.Headers.Add('anthropic-version', '2026-10-21')
+              $wr.Headers.Add('anthropic-beta', 'server-side-fallback-2026-07-01')
+              $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $payload -Depth 30 -Compress))
+              $st = $wr.GetRequestStream(); $st.Write($bytes, 0, $bytes.Length); $st.Close()
+              $code = 0; $resp = ''
+              try { $rs = $wr.GetResponse(); $code = [int]$rs.StatusCode }
+              catch [Net.WebException] { $rs = $_.Exception.Response; if ($rs) { $code = [int]$rs.StatusCode } }
+              if ($rs) { $sr = New-Object IO.StreamReader($rs.GetResponseStream(), $utf8); $resp = $sr.ReadToEnd(); $sr.Close() }
+              if ($code -eq 401) { SendErr $ctx 503 'ANTHROPIC_API_KEY notoʻgʻri' }
+              elseif ($code -eq 429) { SendErr $ctx 429 'AI band — birozdan keyin qayta urinib koʻring' }
+              elseif ($code -ne 200) { Write-Host "plan-ai $code $resp" -ForegroundColor Yellow; SendErr $ctx 502 "AI xatosi ($code)" }
+              else {
+                $r = $resp | ConvertFrom-Json
+                $txt = ($r.content | Where-Object { $_.type -eq 'text' } | Select-Object -First 1).text
+                if ($r.stop_reason -eq 'refusal') { SendErr $ctx 422 'AI bu faylni tahlil qilmadi' }
+                elseif ($r.stop_reason -eq 'max_tokens' -or -not $txt) { SendErr $ctx 422 'Chizma juda murakkab — qismlarga boʻlib yuklang' }
+                else { Log $s 'AI chizma tahlili'; SendText $ctx 200 $txt }
+              }
+            }
+          }
+        }
         elseif ($path -eq '/api/upload' -and $m -eq 'POST') {
           if ($ROLES[$s.role].write -notcontains 'plans') { SendErr $ctx 403 'Ruxsat yoʻq' }
           else {
             $ext = [IO.Path]::GetExtension([string]$req.QueryString['name']).ToLower()
-            if (@('.png', '.jpg', '.jpeg', '.webp', '.gif') -notcontains $ext) { SendErr $ctx 400 'Faqat rasm (png, jpg, webp)' }
+            if (@('.png', '.jpg', '.jpeg', '.webp', '.gif', '.glb') -notcontains $ext) { SendErr $ctx 400 'Faqat rasm (png, jpg, webp) yoki 3D model (glb)' }
+            elseif ($req.ContentLength64 -gt 15MB) { SendErr $ctx 413 'Fayl 15 MB dan katta — modelni siqing (meshopt/Draco)' }
             else {
               $file = ([Guid]::NewGuid().ToString('N').Substring(0, 12)) + $ext
               $ms = New-Object IO.MemoryStream; $req.InputStream.CopyTo($ms)

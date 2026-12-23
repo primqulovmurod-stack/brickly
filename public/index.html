@@ -5,33 +5,35 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Brickly — quruvchilar uchun umumiy yechim</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/app.css">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
 </script>
+<link rel="stylesheet" href="/app.css">
+<script>try{var p=JSON.parse(localStorage.getItem('brickly.prefs'))||{};var d=p.theme==='dark'||(p.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';if(p.lang)document.documentElement.lang=p.lang}catch(e){}</script>
 </head>
 <body>
 <aside class="sidebar">
   <div class="logo"><span class="logo-mark">B</span> Brickly</div>
   <nav id="nav">
-    <a href="#/dashboard" data-r="dashboard"><i>▦</i> Dashboard</a>
-    <a href="#/projects" data-r="projects"><i>⌂</i> Obyektlar</a>
-    <a href="#/shaxmatka" data-r="shaxmatka"><i>▤</i> Shaxmatka</a>
-    <a href="#/view3d" data-r="view3d"><i>◈</i> 3D bino</a>
-    <a href="#/crm" data-r="crm"><i>☏</i> CRM · Lidlar</a>
-    <a href="#/deals" data-r="deals"><i>₴</i> Shartnoma · Toʻlov</a>
-    <a href="#/warehouse" data-r="warehouse"><i>▣</i> Ombor</a>
-    <a href="#/users" data-r="users"><i>☺</i> Foydalanuvchilar</a>
+    <a href="#/dashboard" data-r="dashboard"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></i> Dashboard</a>
+    <a href="#/crm" data-r="crm"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg></i> CRM · Lidlar</a>
+    <a href="#/projects" data-r="projects"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4"/></svg></i> Obyektlar</a>
+    <a href="#/shaxmatka" data-r="shaxmatka"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg></i> Shaxmatka</a>
+    <a href="#/view3d" data-r="view3d"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></i> 3D bino</a>
+    <a href="#/deals" data-r="deals"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></i> Shartnoma · Toʻlov</a>
+    <a href="#/warehouse" data-r="warehouse"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v13h18z"/><path d="M7 21v-9h10v9M7 16h10"/></svg></i> Ombor</a>
+    <a href="#/users" data-r="users"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="m17 4 1.5 1.5L21 3"/></svg></i> Foydalanuvchilar</a>
   </nav>
   <div class="side-foot">
     <div class="me-wrap">
       <div class="me-menu" id="meMenu">
-        <button id="btnPass">🔑 Parolni oʻzgartirish</button>
-        <button id="btnLogout" class="danger">⎋ Chiqish</button>
+        <button id="btnSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Sozlamalar</button>
+        <button id="btnPass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1"/></svg>Parolni oʻzgartirish</button>
+        <button id="btnLogout" class="danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>Chiqish</button>
       </div>
       <button class="me" id="meBtn" aria-haspopup="true" aria-expanded="false"><span id="meBox"></span><span class="caret">▴</span></button>
     </div>
@@ -40,7 +42,7 @@
 <main>
   <header class="topbar">
     <h1 id="pageTitle">Dashboard</h1>
-    <div class="top-right"><span id="saveState" class="save-state"></span><span class="today" id="todayLbl"></span></div>
+    <div class="top-right"><span id="saveState" class="save-state"></span></div>
   </header>
   <section id="view"></section>
 </main>

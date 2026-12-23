@@ -4,8 +4,11 @@
   "private": true,
   "description": "Brickly — quruvchilar uchun umumiy yechim (sotuv, shaxmatka, ombor, 3D)",
   "type": "module",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
-    "@vercel/blob": "^2.0.0"
+    "@vercel/blob": "^2.0.0",
+    "@anthropic-ai/sdk": "^1.25.0"
   }
 }

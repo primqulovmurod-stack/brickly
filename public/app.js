@@ -1,4 +1,4 @@
-// Brickly — quruvchilar uchun sotuv, shaxmatka, ombor va 3D (MVP)
+// Brickly — quruvchilar uchun sotuv, shaxmatka, CRM, ombor va 3D (MVP)
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const VIEW = $('#view');
@@ -38,6 +38,15 @@ function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2400);
 }
+const KI = (cls, d) => `<div class="ki ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></div>`;
+const KIC = {
+  cash: KI('g', '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>'),
+  trend: KI('', '<path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/>'),
+  key: KI('v', '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14 9l2 2"/>'),
+  alert: KI('r', '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>'),
+  home: KI('b', '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/>'),
+  box: KI('', '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>'),
+};
 function setSave(txt, err) { const s = $('#saveState'); s.textContent = txt; s.classList.toggle('err', !!err); }
 
 /* ---------- auth / rollar ---------- */
@@ -98,7 +107,7 @@ function save() {
 function softRefresh(force) {
   const [path] = location.hash.replace(/^#\/?/, '').split('?');
   const busy = $('#modal').classList.contains('open') || $('#drawer').classList.contains('open');
-  if (path === 'view3d' || path === 'plans' || path === 'users') return; // 3D kamerani buzmaslik uchun
+  if (path === 'view3d' || path === 'lead' || path === 'plans' || path === 'users') return; // 3D kamera va yozilayotgan zametka buzilmasin
   if (busy && !force) return;
   route();
 }
@@ -293,7 +302,7 @@ const A = ['admin'], ALL = ['admin', 'menejer', 'kassir', 'omborchi'];
 const ROUTES = {
   dashboard: ['Dashboard', renderDashboard, A], projects: ['Obyektlar', renderProjects, A],
   shaxmatka: ['Shaxmatka', renderShaxmatka, ['admin', 'menejer', 'kassir']], view3d: ['3D bino', render3D, ALL],
-  crm: ['CRM · Lidlar', renderCRM, ['admin', 'menejer']],
+  crm: ['CRM · Lidlar', renderCRM, ['admin', 'menejer']], lead: ['CRM · Lid kartasi', renderLead, ['admin', 'menejer']],
   deals: ['Shartnomalar va toʻlovlar', renderDeals, ['admin', 'menejer', 'kassir']], warehouse: ['Ombor', renderWarehouse, ['admin', 'omborchi']],
   users: ['Foydalanuvchilar va faoliyat', renderUsers, A],
 };
@@ -304,8 +313,9 @@ function route() {
   const key = ROUTES[path] && ROUTES[path][2].includes(me.role) ? path : HOME[me.role];
   if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
   closeDrawer(); closeModal();
-  $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
+  $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.r === (key === 'lead' ? 'crm' : key)));
   $('#pageTitle').textContent = ROUTES[key][0];
+  document.body.classList.add('no-title'); // sahifa sarlavhalari koʻrsatilmaydi
   VIEW.innerHTML = '';
   ROUTES[key][1](new URLSearchParams(qs || ''));
 }
@@ -336,12 +346,12 @@ function renderDashboard() {
   const leadsNew = db.leads.filter(l => l.stage === 'new');
   VIEW.innerHTML = `
   <div class="kpis">
-    <div class="kpi"><div class="l">Bugungi tushum</div><div class="v">${money(sumToday)}</div><div class="s">${payToday.length} ta toʻlov</div></div>
-    <div class="kpi"><div class="l">Oy tushumi</div><div class="v">${kmoney(sumMonth)}</div><div class="s">${MONTHS[+month.slice(5) - 1]} ${month.slice(0, 4)}</div></div>
-    <div class="kpi"><div class="l">Oyda sotildi</div><div class="v">${salesMonth.length} kv.</div><div class="s">${kmoney(salesMonth.reduce((s, d) => s + d.total, 0))}</div></div>
-    <div class="kpi warn"><div class="l">Muddati oʻtgan qarz</div><div class="v">${kmoney(debt)}</div><div class="s">${debtors.length} ta shartnoma</div></div>
-    <div class="kpi"><div class="l">Boʻsh kvartiralar</div><div class="v">${cnt.free}</div><div class="s">qiymati ${kmoney(freeValue)}</div></div>
-    <div class="kpi ${low.length ? 'warn' : ''}"><div class="l">Ombor qiymati</div><div class="v">${kmoney(stockVal)}</div><div class="s">${low.length} ta material kam</div></div>
+    <div class="kpi">${KIC.cash}<div class="l">Bugungi tushum</div><div class="v">${money(sumToday)}</div><div class="s">${payToday.length} ta toʻlov</div></div>
+    <div class="kpi">${KIC.trend}<div class="l">Oy tushumi</div><div class="v">${kmoney(sumMonth)}</div><div class="s">${MONTHS[+month.slice(5) - 1]} ${month.slice(0, 4)}</div></div>
+    <div class="kpi">${KIC.key}<div class="l">Oyda sotildi</div><div class="v">${salesMonth.length} kv.</div><div class="s">${kmoney(salesMonth.reduce((s, d) => s + d.total, 0))}</div></div>
+    <div class="kpi warn">${KIC.alert}<div class="l">Muddati oʻtgan qarz</div><div class="v">${kmoney(debt)}</div><div class="s">${debtors.length} ta shartnoma</div></div>
+    <div class="kpi">${KIC.home}<div class="l">Boʻsh kvartiralar</div><div class="v">${cnt.free}</div><div class="s">qiymati ${kmoney(freeValue)}</div></div>
+    <div class="kpi ${low.length ? 'warn' : ''}">${KIC.box}<div class="l">Ombor qiymati</div><div class="v">${kmoney(stockVal)}</div><div class="s">${low.length} ta material kam</div></div>
   </div>
   <div class="row">
     <div class="card grow" style="flex:2">
@@ -684,51 +694,330 @@ function openDeal(id) {
 function rerenderKeepModal(id) { const h = $('#modal').innerHTML; const open = $('#modal').classList.contains('open'); if (cleanup) return; VIEW.innerHTML = ''; const [path] = location.hash.replace(/^#\/?/, '').split('?'); (ROUTES[path] || ROUTES.dashboard)[1](new URLSearchParams()); if (open) openDeal(id); }
 
 /* ================= CRM ================= */
-const crm = { q: '', source: 'all', manager: 'all' };
+// Ilm Town CRM uslubida: shishasimon ustunlar, ixcham 2 qatorli kartalar, vazifa belgilari, alohida lid sahifasi
+const crm = { q: '', source: 'all', manager: 'all', only: 'all' };
+const crmScroll = { x: 0, cols: {} };
+const STAGE_COLOR = { new: '#3b82f6', contacted: '#8b5cf6', meeting: '#f59e0b', booking: '#f97316', contract: '#22c55e', lost: '#ef4444' };
+const STAGE_NAME = Object.fromEntries(STAGES);
+const SVG = (d, s = 12) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICO = {
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
+  send: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14 9l2 2"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
+};
+const SRC_ICON = {
+  Instagram: ['#e1306c', '<rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>'],
+  Telegram: ['#229ed9', '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>'],
+  Facebook: ['#1877f2', '<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>'],
+  Sayt: ['#0ea5e9', '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>'],
+  Marketpleys: ['#7c3aed', '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>'],
+  'Qoʻngʻiroq': ['#16a34a', ICO.phone],
+  Tavsiya: ['#d97706', '<path d="M12 2 15 8.5l7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>'],
+};
+const AV_COLORS = ['#f97316', '#3b82f6', '#8b5cf6', '#16a34a', '#e11d48', '#0891b2', '#ca8a04'];
+const avColor = name => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
+function avatar(name, size = 20) {
+  if (!name) return `<span class="lav empty" style="width:${size}px;height:${size}px;flex-basis:${size}px" title="Masʼul tanlanmagan"></span>`;
+  const ini = name.trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  return `<span class="lav" style="background:${avColor(name)};width:${size}px;height:${size}px;flex-basis:${size}px;font-size:${Math.round(size * .42)}px" title="${esc(name)}">${esc(ini)}</span>`;
+}
+const MON_LOW = ['yan', 'fev', 'mar', 'apr', 'may', 'iyun', 'iyul', 'avg', 'sen', 'okt', 'noy', 'dek'];
+const pad2 = n => String(n).padStart(2, '0');
+const nowLocal = () => { const d = new Date(); return `${ymd(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const fmtShort = s => { if (!s) return '—'; const [y, m, d] = s.slice(0, 10).split('-'); return `${+d} ${MON_LOW[+m - 1]}`; };
+const fmtDT = s => { if (!s) return '—'; const [y, m, d] = s.slice(0, 10).split('-'); return `${+d} ${MON_LOW[+m - 1]} ${y}${s.length > 10 ? ' ' + s.slice(11, 16) : ''}`; };
+const working = k => !['contract', 'lost'].includes(k);
+const openTasks = l => (l.tasks || []).filter(t => !t.done);
+// Ilm Town kabi: ishlayotgan bosqichda rejalashtirilgan vazifa yoʻq — "bare", vazifa muddati oʻtgan — "late"
+function leadFlag(l) {
+  if (!working(l.stage)) return '';
+  const ot = openTasks(l); if (!ot.length) return 'bare';
+  const n = nowLocal(); return ot.some(t => t.due && t.due < n) ? 'late' : '';
+}
+const lastNote = l => { const n = (l.events || []).filter(e => e.t === 'note').at(-1); return n ? n.text : (l.note || ''); };
+const noteCount = l => (l.events || []).filter(e => e.t === 'note').length + (l.note && !(l.events || []).some(e => e.t === 'note' && e.legacy) ? 1 : 0);
+const normPhone = p => String(p || '').replace(/\D/g, '').slice(-9);
+const meName = () => me?.name || me?.login || '';
+function addEvent(l, t, text, extra = {}) { (l.events ||= []).push({ id: uid(), t, text, at: nowLocal(), by: meName(), ...extra }); l.updatedAt = today(); }
+function setStage(l, stage) {
+  if (l.stage === stage) return;
+  addEvent(l, 'stage', `${STAGE_NAME[l.stage]} → ${STAGE_NAME[stage]}`);
+  l.stage = stage; save();
+  if (stage === 'booking' || stage === 'contract') toast('Endi shaxmatkadan kvartira tanlang');
+}
+function newLead() {
+  const l = { id: uid(), name: '', phone: '+998 ', source: SOURCES[0], interest: '', budget: 0, manager: db.managers.includes(meName()) ? meName() : '', stage: 'new', note: '',
+    createdAt: today(), updatedAt: today(), by: meName(), events: [], tasks: [] };
+  addEvent(l, 'create', '');
+  db.leads.unshift(l); save();
+  location.hash = '#/lead?id=' + l.id;
+}
+
 function renderCRM() {
-  const t = today();
-  const list = db.leads.filter(l => (crm.source === 'all' || l.source === crm.source) && (crm.manager === 'all' || l.manager === crm.manager) && (!crm.q || (l.name + l.phone).toLowerCase().includes(crm.q.toLowerCase())));
+  const list = db.leads.filter(l => (crm.source === 'all' || l.source === crm.source) && (crm.manager === 'all' || l.manager === crm.manager)
+    && (!crm.q || (l.name + ' ' + l.phone).toLowerCase().includes(crm.q.toLowerCase())) && (crm.only === 'all' || leadFlag(l) === crm.only));
   const bySource = SOURCES.map(s => { const ls = db.leads.filter(l => l.source === s); return [s, ls.length, ls.filter(l => l.stage === 'contract').length]; }).filter(x => x[1]);
+  const nf = (crm.source !== 'all') + (crm.manager !== 'all') + (crm.only !== 'all');
   VIEW.innerHTML = `
-  <div class="toolbar"><button class="btn primary" id="addLead">+ Yangi lid</button>
-    <input id="lq" placeholder="Ism yoki telefon" value="${esc(crm.q)}">
-    <select id="ls"><option value="all">Barcha manbalar</option>${SOURCES.map(s => `<option ${crm.source === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
-    <select id="lm"><option value="all">Barcha menejerlar</option>${db.managers.map(s => `<option ${crm.manager === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
-    <span class="sp"></span><span class="muted">Qizil chiziq — 2+ kun eʼtiborsiz qolgan lid</span></div>
-  <div class="stat-chips">${bySource.map(([s, n, c]) => `<span class="chip">${s}: <b>${n}</b> <span class="muted">→ ${c} shartnoma</span></span>`).join('')}</div>
-  <div class="kanban">${STAGES.map(([k, l]) => { const ls = list.filter(x => x.stage === k);
-    return `<div class="kcol" data-stage="${k}"><h4>${l}<span class="muted">${ls.length}</span></h4>
-    ${ls.map(x => { const stale = !['contract', 'lost'].includes(k) && daysBetween(x.updatedAt, t) >= 2;
-      return `<div class="lead ${stale ? 'stale' : ''}" draggable="true" data-lead="${x.id}"><b>${esc(x.name)}</b><div class="muted" style="font-size:12px">${esc(x.phone)}</div>
-      <div class="meta"><span class="badge b-blue">${x.source}</span><span>${esc(x.interest)}</span></div><div class="meta"><span>${esc(x.manager)}</span><span>${stale ? `<b style="color:var(--sold)">${daysBetween(x.updatedAt, t)} kun</b>` : fmtD(x.createdAt)}</span></div></div>`; }).join('')}</div>`; }).join('')}</div>`;
-  $('#lq').onchange = e => { crm.q = e.target.value; rerender(); };
-  $('#ls').onchange = e => { crm.source = e.target.value; rerender(); };
-  $('#lm').onchange = e => { crm.manager = e.target.value; rerender(); };
-  $('#addLead').onclick = () => leadForm();
+  <div class="crm-top">
+    <div class="crm-searchbar">${SVG(ICO.search, 17)}<input id="lq" placeholder="Lid ismi yoki telefon raqami…" value="${esc(crm.q)}" autocomplete="off">
+      <button class="fbtn ${nf ? 'on' : ''}" id="fBtn" type="button">${SVG(ICO.filter, 15)} Filtr${nf ? `<b>${nf}</b>` : ''}</button>
+      <div class="fpop" id="fPop">
+        <label>Manba<select id="ls"><option value="all">Barcha manbalar</option>${SOURCES.map(s => `<option value="${esc(s)}" ${crm.source === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+        <label>Menejer<select id="lm"><option value="all">Barcha menejerlar</option>${db.managers.map(s => `<option value="${esc(s)}" ${crm.manager === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+        <label>Vazifa<select id="lo"><option value="all">Hammasi</option><option value="bare" ${crm.only === 'bare' ? 'selected' : ''}>Vazifa yoʻq</option><option value="late" ${crm.only === 'late' ? 'selected' : ''}>Muddati oʻtdi</option></select></label>
+        <div class="fstat"><div class="fstat-h">Manbalar</div>${bySource.map(([s, n, c]) => { const [col, d] = SRC_ICON[s] || ['#64748b', '']; return `<div class="fsrow"><span style="color:${col}">${SVG(d, 13)}</span><span>${s}</span><b>${n}</b><span class="muted">→ ${c} shartnoma</span></div>`; }).join('')}</div>
+        ${nf ? '<button class="btn sm ghost" id="fReset" type="button">Filtrni tozalash</button>' : ''}
+      </div>
+    </div>
+    <span class="sp"></span>
+    ${perms.write.includes('leads') ? `<button class="btn primary pill" id="addLead">${SVG(ICO.plus, 16)} Yangi lid</button>` : ''}
+  </div>
+  <div class="crm-board" id="crmBoard">${STAGES.map(([k, lbl]) => {
+    const ls = list.filter(x => x.stage === k).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    const bare = ls.filter(x => leadFlag(x)).length;
+    return `<div class="kcol" data-stage="${k}" style="--st:${STAGE_COLOR[k]}">
+      <div class="kcol-h"><span class="kcol-t"><span class="stdot"></span>${lbl}</span>
+        <span class="kcol-n">${bare ? `<span class="ichip warn" title="Vazifasiz yoki muddati oʻtgan lidlar">${SVG(ICO.clock, 12)} ${bare}</span>` : ''}<span class="ichip">${ls.length}</span></span></div>
+      <div class="kcol-list" data-col="${k}">
+      ${ls.map((x, i) => { const f = leadFlag(x); const [scol, sd] = SRC_ICON[x.source] || ['#64748b', ''];
+        const note = lastNote(x), nc = noteCount(x);
+        return `<div class="lead ${f}" draggable="true" data-lead="${x.id}" title="${esc(x.phone)}">
+          <div class="lr1"><span class="ln"><span class="li">${i + 1}.</span>${esc(x.name) || 'Nomsiz lid'}</span>
+            ${f === 'bare' ? `<span class="lbadge bare">${SVG(ICO.clock, 10)} Vazifa yoʻq</span>` : f === 'late' ? `<span class="lbadge late">${SVG(ICO.clock, 10)} Muddati oʻtdi</span>` : ''}${avatar(x.manager)}</div>
+          <div class="lr2"><span class="lint">${note ? `<span class="lnote">${SVG(ICO.msg, 11)} Izoh:</span> ${esc(note)}` : esc(x.interest || '—')}</span>
+            ${sd ? `<span style="color:${scol}" title="${esc(x.source)}">${SVG(sd, 12)}</span>` : ''}
+            <span class="ld">${SVG(ICO.cal, 11)} ${fmtShort(x.createdAt)}</span>${nc ? `<span class="ld">${SVG(ICO.msg, 11)} ${nc}</span>` : ''}</div>
+        </div>`; }).join('') || '<div class="kempty">Boʻsh</div>'}
+      </div></div>`; }).join('')}</div>`;
+
+  // qidiruv: yozish davomida (fokus va kursor saqlanadi)
+  let qt; $('#lq').oninput = e => { clearTimeout(qt); const v = e.target.value, pos = e.target.selectionStart;
+    qt = setTimeout(() => { crm.q = v; rerender(); const i = $('#lq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250); };
+  const pop = $('#fPop');
+  $('#fBtn').onclick = e => { e.stopPropagation(); pop.classList.toggle('open'); };
+  pop.onclick = e => e.stopPropagation();
+  const closePop = () => pop.classList.remove('open'); document.addEventListener('click', closePop);
+  cleanup = () => document.removeEventListener('click', closePop);
+  const reopen = () => { rerender(); $('#fPop')?.classList.add('open'); };
+  $('#ls').onchange = e => { crm.source = e.target.value; reopen(); };
+  $('#lm').onchange = e => { crm.manager = e.target.value; reopen(); };
+  $('#lo').onchange = e => { crm.only = e.target.value; reopen(); };
+  if ($('#fReset')) $('#fReset').onclick = () => { Object.assign(crm, { source: 'all', manager: 'all', only: 'all' }); rerender(); };
+  if ($('#addLead')) $('#addLead').onclick = newLead;
+  // qaytib kelganda doska oʻsha joyda qolsin
+  const board = $('#crmBoard'); board.scrollLeft = crmScroll.x; board.onscroll = () => crmScroll.x = board.scrollLeft;
+  $$('.kcol-list').forEach(el => { el.scrollTop = crmScroll.cols[el.dataset.col] || 0; el.onscroll = () => crmScroll.cols[el.dataset.col] = el.scrollTop; });
+  // kartani chetga olib borganda doska oʻzi suriladi
+  board.ondragover = e => { const r = board.getBoundingClientRect(), z = 140, L = e.clientX - r.left, R = r.right - e.clientX;
+    if (R < z) board.scrollLeft += Math.ceil((z - Math.max(R, 0)) / z * 28); else if (L < z) board.scrollLeft -= Math.ceil((z - Math.max(L, 0)) / z * 28); };
   $$('[data-lead]').forEach(el => {
-    el.onclick = () => leadForm(db.leads.find(l => l.id === el.dataset.lead));
-    el.ondragstart = e => e.dataTransfer.setData('text/plain', el.dataset.lead);
+    el.onclick = () => { location.hash = '#/lead?id=' + el.dataset.lead; };
+    el.ondragstart = e => { e.dataTransfer.setData('text/plain', el.dataset.lead); el.classList.add('dragging'); };
+    el.ondragend = () => el.classList.remove('dragging');
   });
   $$('.kcol').forEach(col => {
     col.ondragover = e => { e.preventDefault(); col.classList.add('over'); };
-    col.ondragleave = () => col.classList.remove('over');
+    col.ondragleave = e => { if (!col.contains(e.relatedTarget)) col.classList.remove('over'); };
     col.ondrop = e => {
-      e.preventDefault(); const l = db.leads.find(x => x.id === e.dataTransfer.getData('text/plain'));
-      if (l) { l.stage = col.dataset.stage; l.updatedAt = today(); save(); rerender(); if (l.stage === 'booking' || l.stage === 'contract') toast('Endi shaxmatkadan kvartira tanlang'); }
+      e.preventDefault(); col.classList.remove('over'); const l = db.leads.find(x => x.id === e.dataTransfer.getData('text/plain'));
+      if (l && l.stage !== col.dataset.stage) { setStage(l, col.dataset.stage); rerender(); }
     };
   });
 }
-function leadForm(l) {
-  formModal(l ? 'Lid kartochkasi' : 'Yangi lid', [
-    { name: 'name', label: 'Ism', value: l?.name, required: true }, { name: 'phone', label: 'Telefon', value: l?.phone || '+998 ' },
-    { name: 'source', label: 'Manba', type: 'select', options: SOURCES, value: l?.source }, { name: 'interest', label: 'Qiziqish', value: l?.interest || '2 xonali' },
-    { name: 'budget', label: 'Byudjet ($)', type: 'number', value: l?.budget || 50000 }, { name: 'manager', label: 'Menejer', type: 'select', options: db.managers, value: l?.manager },
-    { name: 'stage', label: 'Bosqich', type: 'select', options: STAGES, value: l?.stage || 'new' }, { name: 'note', label: 'Izoh', type: 'textarea', value: l?.note },
-  ], v => {
-    if (l) Object.assign(l, v, { updatedAt: today() });
-    else db.leads.unshift({ id: uid(), ...v, createdAt: today(), updatedAt: today(), by: me?.name || '' });
-    save(); rerender();
-  }, { preview: v => { const fit = allApts().filter(o => o.a.status === 'free' && o.a.price <= (v.budget || 0)).length; return `Byudjetga mos boʻsh kvartiralar: <b>${fit}</b> ta. <a href="#/shaxmatka" onclick="document.getElementById('modal').classList.remove('open')">Shaxmatkani ochish →</a>`; } });
+
+/* ---------- Lid sahifasi (Ilm Town lid kartasi uslubida) ---------- */
+const NOTE_CHIPS = ['Koʻtarmadi', 'Qayta qoʻngʻiroq qilinadi', 'Maʼlumot berildi'];
+const TASK_CHIPS = ['Qoʻngʻiroq qilish', 'Uchrashuv', 'Obyektni koʻrsatish', 'Shartnoma tayyorlash'];
+const lp = { tab: 'main', comp: 'note' };
+function renderLead(params) {
+  const l = db.leads.find(x => x.id === params.get('id'));
+  if (!l) { location.hash = '#/crm'; return; }
+  l.events ||= []; l.tasks ||= [];
+  if (l.note && !l.events.some(e => e.legacy)) l.events.unshift({ id: uid(), t: 'note', text: l.note, at: (l.createdAt || today()) + 'T09:00', by: l.by || '', legacy: true });
+  const canEdit = perms.write.includes('leads');
+  const dis = canEdit ? '' : 'disabled';
+  const touch = () => { l.updatedAt = today(); save(); };
+  // nomi ham, telefoni ham kiritilmagan, hech narsa yozilmagan lid sahifadan chiqqanda oʻchadi (Ilm Town kabi)
+  cleanup = () => {
+    if (!l.name.trim() && normPhone(l.phone).length < 3 && !l.events.some(e => e.t !== 'create') && !l.tasks.length) {
+      db.leads = db.leads.filter(x => x !== l); save();
+    }
+  };
+  const sIdx = STAGES.findIndex(s => s[0] === l.stage);
+  VIEW.innerHTML = `<div class="lpage">
+    <section class="lp-left lp-card">
+      <div class="lp-head">
+        <button class="ib" id="lBack" title="Orqaga">${SVG(ICO.back, 18)}</button>
+        <input class="lp-name" id="lName" value="${esc(l.name)}" placeholder="Nomsiz lid" maxlength="60" ${dis}>
+        <span class="lp-id">#${esc(l.id.slice(0, 6))}</span>
+        ${canEdit ? `<button class="ib danger" id="lDel" title="Lidni oʻchirish">${SVG(ICO.trash, 17)}</button>` : ''}
+      </div>
+      <div class="lp-cap">CRM · Voronka</div>
+      <label class="lp-stage" style="--st:${STAGE_COLOR[l.stage]}"><span class="stdot"></span>
+        <select id="lStage" ${dis}>${STAGES.map(([k, n]) => `<option value="${k}" ${k === l.stage ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <div class="lp-prog ${l.stage === 'lost' ? 'lost' : ''}">${STAGES.map((s, i) => `<i class="${i <= sIdx ? 'on' : ''}" style="--st:${STAGE_COLOR[s[0]]}" title="${s[1]}"></i>`).join('')}</div>
+      <div class="lp-tabs"><button data-lt="main">Asosiy</button><button data-lt="stat">Statistika</button></div>
+      <div class="lp-scroll" id="lTab"></div>
+    </section>
+    <section class="lp-mid lp-card">
+      <div class="lp-tl" id="lTl"></div>
+      <div class="lp-taskbar" id="lTasks"></div>
+      ${canEdit ? `<div class="lp-comp">
+        <div class="lp-ctabs"><button data-ct="note">Zametka</button><button data-ct="task">Vazifa</button></div>
+        <div id="lComp"></div>
+      </div>` : ''}
+    </section>
+    <aside class="lp-right">
+      <h3 class="lp-wt">Vidjetlar</h3>
+      <div class="lp-card lp-w" id="lQuick"></div>
+      <div class="lp-card lp-w" id="lFit"></div>
+    </aside>
+  </div>`;
+
+  /* chap panel */
+  const tabMain = () => {
+    const dups = normPhone(l.phone).length >= 7 ? db.leads.filter(x => x !== l && normPhone(x.phone) === normPhone(l.phone)) : [];
+    return `<div class="lp-contact">${avatar(l.name || '?', 40)}<div><b>${esc(l.name) || 'Nomsiz lid'}</b><small>Kontakt</small></div></div>
+    <div class="lp-fields">
+      <div class="lp-row"><span>Masʼul</span><label class="lp-sel">${avatar(l.manager, 22)}<select data-f="manager" ${dis}><option value="">Tanlanmagan</option>${db.managers.map(m => `<option value="${esc(m)}" ${m === l.manager ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label></div>
+      <div class="lp-row"><span>Manba</span><label class="lp-sel">${(() => { const [c, d] = SRC_ICON[l.source] || ['#64748b', '']; return `<span class="lp-src" style="color:${c}">${SVG(d, 15)}</span>`; })()}<select data-f="source" ${dis}>${SOURCES.map(s => `<option value="${esc(s)}" ${s === l.source ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
+      <div class="lp-row"><span>Qiziqish</span><input data-f="interest" value="${esc(l.interest || '')}" placeholder="masalan: 2 xonali" ${dis}></div>
+      <div class="lp-row"><span>Byudjet ($)</span><input data-f="budget" type="number" min="0" step="1000" value="${l.budget || ''}" placeholder="—" ${dis}></div>
+      <div class="lp-row"><span>Yaratilgan</span><b class="lp-ro">${fmtDT(l.createdAt)}${l.by ? ` · ${esc(l.by)}` : ''}</b></div>
+    </div>
+    <div class="lp-row"><span>Telefon</span><div class="lp-val"><input data-f="phone" value="${esc(l.phone || '')}" placeholder="+998" ${dis}><a class="ib" href="tel:${esc(String(l.phone || '').replace(/[^\d+]/g, ''))}" title="Qoʻngʻiroq qilish">${SVG(ICO.phone, 15)}</a></div></div>
+    ${dups.length ? `<div class="lp-dup"><div class="lp-dup-h">${SVG(ICO.alert, 15)} Bu raqam bilan lid bor</div>${dups.map(d => `<div class="lp-dup-r"><div><b>${esc(d.name) || 'Nomsiz lid'}</b> <span class="muted">#${esc(d.id.slice(0, 6))}</span><small>${STAGE_NAME[d.stage]} · ${esc(d.manager || '—')} · ${fmtShort(d.createdAt)}</small></div><button class="itbtn" data-open="${d.id}">${SVG(ICO.arrow, 13)} Ochish</button></div>`).join('')}</div>` : ''}`;
+  };
+  const tabStat = () => {
+    const notes = l.events.filter(e => e.t === 'note').length, done = l.tasks.filter(t => t.done).length;
+    const stages = l.events.filter(e => e.t === 'stage');
+    return `<div class="lp-stats">
+      <div><small>Voronkada</small><b>${daysBetween(l.createdAt, today())} kun</b></div>
+      <div><small>Oxirgi faollik</small><b>${fmtShort(l.updatedAt)}</b></div>
+      <div><small>Zametkalar</small><b>${notes}</b></div>
+      <div><small>Vazifalar</small><b>${done} / ${l.tasks.length}</b></div></div>
+      <div class="set-sec">Bosqichlar tarixi</div>
+      ${stages.length ? `<div class="lp-hist">${stages.map(e => `<div><span>${esc(e.text)}</span><small>${fmtDT(e.at)}${e.by ? ' · ' + esc(e.by) : ''}</small></div>`).reverse().join('')}</div>` : '<div class="muted" style="font-size:13px">Bosqich hali oʻzgarmagan</div>'}`;
+  };
+  const paintTab = () => {
+    $$('.lp-tabs button').forEach(b => b.classList.toggle('on', b.dataset.lt === lp.tab));
+    $('#lTab').innerHTML = lp.tab === 'main' ? tabMain() : tabStat();
+    $$('#lTab [data-f]').forEach(el => el.onchange = () => {
+      const f = el.dataset.f, v = f === 'budget' ? (parseFloat(el.value) || 0) : el.value.trim();
+      if (l[f] === v) return;
+      l[f] = v; touch(); paintTab(); if (f === 'budget' || f === 'interest') paintFit();
+    });
+    $$('#lTab [data-open]').forEach(b => b.onclick = () => { location.hash = '#/lead?id=' + b.dataset.open; });
+  };
+  $$('.lp-tabs button').forEach(b => b.onclick = () => { lp.tab = b.dataset.lt; paintTab(); });
+  paintTab();
+  $('#lBack').onclick = () => { location.hash = '#/crm'; };
+  $('#lName').onchange = e => { l.name = e.target.value.trim(); touch(); paintTab(); };
+  $('#lName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+  $('#lStage').onchange = e => { setStage(l, e.target.value); rerender(); };
+  if ($('#lDel')) $('#lDel').onclick = () => {
+    if (!confirm(`“${l.name || 'Nomsiz lid'}” lidini oʻchirasizmi? Bu amalni qaytarib boʻlmaydi.`)) return;
+    db.leads = db.leads.filter(x => x !== l); save(); cleanup = null; location.hash = '#/crm'; toast('Lid oʻchirildi');
+  };
+  if (!l.name && canEdit) setTimeout(() => $('#lName')?.focus(), 60);
+
+  /* oʻrta: tarix (Ilm Town: tizim qatorlari, zametkalar, vazifa plitkalari) */
+  const first = s => String(s || '').split(' ')[0];
+  const paintTl = () => {
+    const items = [...l.events].sort((a, b) => a.at.localeCompare(b.at));
+    if (!items.some(e => e.t === 'create')) items.unshift({ t: 'create', at: (l.createdAt || today()) + 'T09:00', by: l.by || '' });
+    const n = nowLocal();
+    $('#lTl').innerHTML = items.map(e => {
+      if (e.t === 'create') return `<div class="tl-sys">${fmtDT(e.at)} · ${esc(first(e.by) || '—')} lid yaratdi · Manba: ${esc(l.source)}</div>`;
+      if (e.t === 'stage') { const [from, to] = e.text.split(' → '); const k = STAGES.find(s => s[1] === to)?.[0];
+        return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} Bosqich: <span class="fg2">${esc(from)}</span><span>→</span><span class="tl-stg"><span>CRM</span><span style="background:color-mix(in oklab,${STAGE_COLOR[k] || '#888'} 22%,transparent)">${esc(to)}</span></span></div>`; }
+      if (e.t === 'task') { const t = l.tasks.find(x => x.text === e.text && (x.at === e.at || x.due === e.due)) || { text: e.text, due: e.due, done: true };
+        const late = !t.done && t.due && t.due < n;
+        return `<div class="tl-task ${t.done ? 'done' : late ? 'late' : ''}"><span class="tl-tic">${SVG(t.done ? ICO.check : ICO.clock, 14)}</span>
+          <div class="tl-tb"><div class="tl-meta">${t.due ? fmtDT(t.due) : '—'} · Vazifa · ${esc(e.by || '')}</div><div class="tl-tt">${esc(t.text)}</div></div>
+          ${!t.done && canEdit && t.id ? `<button class="itbtn" data-done="${t.id}">${SVG(ICO.check, 13)} Bajarildi</button>` : ''}</div>`; }
+      if (e.t === 'done') return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} Vazifa bajarildi: <span class="fg">${esc(e.text)}</span></div>`;
+      return `<div class="tl-note">${avatar(e.by || '?', 34)}<div class="tl-nb"><div class="tl-meta">${fmtDT(e.at)} · Zametka · ${esc(e.by || '')}</div><div class="tl-text">${esc(e.text)}</div></div></div>`;
+    }).join('');
+    $$('#lTl [data-done]').forEach(b => b.onclick = () => {
+      const t = l.tasks.find(x => x.id === b.dataset.done); t.done = true; t.doneAt = nowLocal();
+      addEvent(l, 'done', t.text); save(); paintTl(); paintTasks();
+    });
+    const tl = $('#lTl'); tl.scrollTop = tl.scrollHeight;
+  };
+  const paintTasks = () => {
+    const ot = openTasks(l);
+    const people = new Set([l.manager, ...l.events.map(e => e.by), meName()].filter(Boolean)).size;
+    $('#lTasks').innerHTML = (ot.length ? `<span class="tb-open">${SVG(ICO.clock, 12)} ${ot.length} ta ochiq vazifa</span>`
+      : working(l.stage) ? `<button class="tb-warn" id="tAdd" ${canEdit ? '' : 'disabled'}>${SVG(ICO.alert, 12)}<span>Vazifa yoʻq</span>${canEdit ? '<b>Qoʻshish</b>' : ''}</button>` : '<span></span>')
+      + `<span class="tb-ppl">Ishtirokchilar: ${people}</span>`;
+    if ($('#tAdd') && canEdit) $('#tAdd').onclick = () => { lp.comp = 'task'; paintComp(); $('#cText')?.focus(); };
+  };
+  const paintComp = () => {
+    if (!canEdit) return;
+    $$('.lp-ctabs button').forEach(b => b.classList.toggle('on', b.dataset.ct === lp.comp));
+    const box = $('#lComp');
+    if (lp.comp === 'note') {
+      box.innerHTML = `<textarea id="cText" rows="1" placeholder="Zametka yozing…"></textarea>
+        <div class="lp-cfoot">${NOTE_CHIPS.map(c => `<button class="qchip" type="button" data-mark="${esc(c)}">${c}</button>`).join('')}
+        <span class="ml-auto"></span><button class="itbtn primary" id="cSend" disabled>${SVG(ICO.msg, 13)} Yuborish</button></div>`;
+    } else {
+      const t = new Date(Date.now() + 864e5);
+      box.innerHTML = `<textarea id="cText" rows="1" placeholder="Masalan: ertaga qayta qoʻngʻiroq qilish"></textarea>
+        <div class="lp-cfoot"><input type="date" id="cDate" value="${ymd(t)}"><input type="time" id="cTime" value="10:00">
+        ${TASK_CHIPS.map(c => `<button class="qchip" type="button" data-tpl="${esc(c)}">${c}</button>`).join('')}
+        <span class="ml-auto"></span><button class="itbtn primary" id="cSend">${SVG(ICO.plus, 13)} Qoʻshish</button></div>`;
+    }
+    const txt = $('#cText'), send = $('#cSend');
+    const sync = () => { if (lp.comp === 'note') send.disabled = !txt.value.trim(); txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, 160) + 'px'; };
+    txt.oninput = sync;
+    // Ilm Town kabi: tezkor belgilar zametkani darhol yozadi, vazifa shablonlari matnni toʻldiradi
+    $$('[data-mark]', box).forEach(c => c.onclick = () => { addEvent(l, 'note', c.dataset.mark); save(); paintTl(); paintTasks(); });
+    $$('[data-tpl]', box).forEach(c => c.onclick = () => { txt.value = c.dataset.tpl; sync(); txt.focus(); });
+    const submit = () => {
+      const v = txt.value.trim();
+      if (lp.comp === 'note') { if (!v) return; addEvent(l, 'note', v); }
+      else { const text = v || 'Qayta aloqa', due = `${$('#cDate').value || today()}T${$('#cTime').value || '10:00'}`, at = nowLocal();
+        l.tasks.push({ id: uid(), text, due, done: false, by: meName(), at }); addEvent(l, 'task', text, { due }); l.events.at(-1).at = at; }
+      save(); txt.value = ''; sync(); paintTl(); paintTasks();
+    };
+    send.onclick = submit;
+    txt.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+  };
+  $$('.lp-ctabs button').forEach(b => b.onclick = () => { lp.comp = b.dataset.ct; paintComp(); });
+  paintTl(); paintTasks(); paintComp();
+
+  /* oʻng: vidjetlar */
+  $('#lQuick').innerHTML = `<div class="lp-wh">Tezkor amallar</div>
+    <a class="wbtn primary" href="#/shaxmatka">${SVG(ICO.grid, 14)} Kvartira tanlash</a>
+    ${canEdit ? (l.stage === 'lost' ? `<button class="wbtn" data-go="new">${SVG(ICO.undo, 14)} Qayta ochish</button>`
+      : `${l.stage !== 'booking' && l.stage !== 'contract' ? `<button class="wbtn" data-go="booking">${SVG(ICO.key, 14)} Bronga oʻtkazish</button>` : ''}
+         <button class="wbtn danger" data-go="lost">${SVG(ICO.x, 14)} Rad etildi</button>`) : ''}`;
+  $$('#lQuick [data-go]').forEach(b => b.onclick = () => { setStage(l, b.dataset.go); rerender(); });
+  const paintFit = () => {
+    const budget = +l.budget || 0, rooms = parseInt(l.interest) || 0;
+    const fit = budget ? allApts().filter(o => o.a.status === 'free' && o.a.price <= budget && (!rooms || o.a.rooms === rooms)).sort((a, b) => b.a.price - a.a.price) : [];
+    $('#lFit').innerHTML = `<div class="lp-wh">Byudjetga mos kvartiralar</div>
+      ${!budget ? '<div class="lp-wsub">Chap panelda byudjetni kiriting</div>'
+        : fit.length ? `<div class="lp-wsub">${fit.length} ta boʻsh kvartira${rooms ? ` · ${rooms} xonali` : ''}</div>${fit.slice(0, 6).map(o => `<a class="fitrow" href="#/shaxmatka?apt=${o.a.id}"><span><b>№${o.a.num}</b> · ${o.a.rooms} xona · ${o.a.area} m²<small>${esc(o.p.name)} · ${esc(o.b.name)} · ${o.a.floor}-qavat</small></span><b>${kmoney(o.a.price)}</b></a>`).join('')}`
+        : '<div class="lp-wsub">Bu byudjetga mos boʻsh kvartira yoʻq</div>'}`;
+  };
+  paintFit();
 }
 
 /* ================= WAREHOUSE ================= */
@@ -794,37 +1083,225 @@ function matForm(m) {
 }
 
 /* ================= 3D BUILDING ================= */
+/* ---------- Chizmalar: chizma → AI → 3D kvartira ---------- */
+const canPlans = () => perms.write.includes('plans');
+const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+function shrinkImage(f, max, q) {
+  return new Promise((ok, no) => {
+    const url = URL.createObjectURL(f), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', q));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); no(new Error('Rasmni ochib boʻlmadi')); };
+    im.src = url;
+  });
+}
+// AI javobini tekshirish va reja modeliga aylantirish
+function planFromAi(r, name, wallH) {
+  const n = v => Number.isFinite(+v) ? Math.round(+v * 100) / 100 : NaN;
+  const seg = o => [n(o.x1), n(o.y1), n(o.x2), n(o.y2)];
+  const ok = a => a.every(Number.isFinite) && Math.hypot(a[2] - a[0], a[3] - a[1]) > 0.05;
+  const walls = (r.walls || []).map(w => [...seg(w), w.exterior ? 1 : 0]).filter(ok);
+  if (walls.length < 3) throw new Error('Chizmadan devorlar topilmadi. Aniqroq rasm yuklang.');
+  const spaces = (r.rooms || []).filter(x => x.name).map(x => ({ name: String(x.name).slice(0, 40), areaM2: n(x.areaM2) || 0, x: n(x.x), y: n(x.y) }));
+  const living = spaces.filter(x => /mehmon|yotoq|^xona|bolalar|kabinet/i.test(x.name)).length || 1;
+  const area = spaces.reduce((t, x) => t + (x.areaM2 || 0), 0) || n(r.widthM) * n(r.heightM);
+  return {
+    id: uid(), name: name || `${living} xonali — ${Math.round(area)} m²`, rooms: living, areaM2: Math.round(area * 10) / 10,
+    widthM: n(r.widthM), heightM: n(r.heightM), wallH, walls, doors: (r.doors || []).map(seg).filter(ok), windows: (r.windows || []).map(seg).filter(ok),
+    spaces, note: String(r.note || '').slice(0, 400), ai: true, created: new Date().toISOString().slice(0, 16).replace('T', ' '),
+  };
+}
+function openPlanUpload(done, fixedRooms) {
+  const m = openModal(`<h3 style="margin-top:0">Chizmadan 3D kvartira${fixedRooms ? ` · ${fixedRooms} xonali tur` : ''}</h3>
+    <p class="muted" style="margin-top:-6px">Kvartira rejasi: rasm (PNG, JPG, WebP), telefon surati, qoʻlda chizilgan eskiz yoki PDF. AI devorlar, eshiklar, derazalar va xonalarni topib, 3D yasaydi.</p>
+    <label class="pl-drop" id="plDrop"><input type="file" id="plFile" accept="image/png,image/jpeg,image/webp,application/pdf" hidden><span id="plPrev">Faylni tanlang yoki shu yerga tashlang</span></label>
+    <div class="pl-form">
+      <label>Nomi (ixtiyoriy)<input id="plName" placeholder="masalan: 2 xonali — A tip"></label>
+      <label>Shift balandligi, m<input id="plH" type="number" step="0.1" min="2.4" max="4" value="2.8"></label>
+      <label class="full">AI uchun izoh (ixtiyoriy)<input id="plHint" maxlength="300" placeholder="masalan: oʻlchamlar mm da, umumiy maydon 62 m²"></label>
+    </div>
+    <div class="pl-status" id="plSt"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-close>Bekor</button><button class="btn primary" id="plGo" disabled>AI bilan 3D yasash</button></div>`);
+  let file = null;
+  const pick = f => {
+    if (!f) return;
+    if (!/^(image\/(png|jpeg|webp)|application\/pdf)$/.test(f.type)) { $('#plSt', m).textContent = 'Faqat rasm (PNG, JPG, WebP) yoki PDF'; return; }
+    if (f.type === 'application/pdf' && f.size > 3e6) { $('#plSt', m).textContent = 'PDF 3 MB dan katta — kerakli sahifani rasm qilib yuklang'; return; }
+    file = f; $('#plGo', m).disabled = false; $('#plSt', m).textContent = '';
+    $('#plPrev', m).innerHTML = f.type === 'application/pdf' ? `📄 ${esc(f.name)}` : `<img src="${URL.createObjectURL(f)}" alt="">`;
+  };
+  $('#plFile', m).onchange = e => pick(e.target.files[0]);
+  const drop = $('#plDrop', m);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); pick(e.dataTransfer.files[0]); };
+  $('#plGo', m).onclick = async () => {
+    const go = $('#plGo', m), st = $('#plSt', m); go.disabled = true;
+    st.innerHTML = '<span class="pl-spin"></span> AI chizmani oʻqiyapti… (odatda 20–60 soniya)';
+    try {
+      const pdf = file.type === 'application/pdf';
+      const data = pdf ? await fileB64(file) : (await shrinkImage(file, 1600, 0.9)).split(',')[1];
+      const r = await api('/api/plan-ai', { method: 'POST', body: JSON.stringify({ mediaType: pdf ? 'application/pdf' : 'image/jpeg', data, hint: $('#plHint', m).value.trim() }) });
+      if (!r.isPlan) throw new Error(r.note || 'Bu fayl kvartira chizmasiga oʻxshamaydi');
+      const nm = $('#plName', m).value.trim();
+      const plan = planFromAi(r, nm, Math.min(4, Math.max(2.4, +$('#plH', m).value || 2.8)));
+      if (fixedRooms) { plan.rooms = fixedRooms; if (!nm) plan.name = `${fixedRooms} xonali — ${Math.round(plan.areaM2)} m²`; }
+      if (!pdf) plan.image = await shrinkImage(file, 480, 0.7);
+      closeModal(); done(plan); toast('3D reja tayyor ✓');
+    } catch (e) {
+      if (e.message === 'auth') return;
+      st.innerHTML = `<span class="pl-err">${esc(e.message)}</span>`; go.disabled = false;
+    }
+  };
+}
+
 async function loadThree(el) {
   try { return await import('./three-views.js'); }
   catch (e) { el.innerHTML = `<div class="err3d"><div><b>3D kutubxona yuklanmadi</b><br>Three.js internetdan (cdn.jsdelivr.net) yuklanadi — internet ulanishini tekshiring.<br><small>${esc(e.message)}</small></div></div>`; return null; }
+}
+const V3_SUN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const V3_MOON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+const V3_MAX = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+const V3_MIN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+const FURN_PRESETS = [['sofa', 'Divan'], ['armchair', 'Kreslo'], ['coffee', 'Jurnal stoli'], ['tv', 'TV tumba'], ['rug', 'Gilam'], ['plant', 'Gul'],
+  ['bed', 'Karavot'], ['nightstand', 'Tumbochka'], ['wardrobe', 'Shkaf'], ['kitchen', 'Oshxona garnituri'], ['dining', 'Ovqat stoli'],
+  ['chair', 'Stul'], ['bathtub', 'Vanna'], ['shower', 'Dush'], ['sink', 'Rakovina'], ['toilet', 'Unitaz'], ['shoes', 'Poyabzal shkafi']];
+// Kvartira turi (obyekt + xonalar soni) boʻyicha reja; boʻlmasa umumiy namunadan maydoni yaqini
+function findPlanFor(p, a) {
+  const ps = db.plans || [], ar = x => x.areaM2 || x.widthM * x.heightM;
+  const near = arr => arr.sort((x, y) => Math.abs(ar(x) - a.area) - Math.abs(ar(y) - a.area))[0];
+  return near(ps.filter(x => x.projectId === p.id && x.rooms === a.rooms)) || near(ps.filter(x => !x.projectId && x.rooms === a.rooms)) || null;
 }
 async function render3D(params) {
   let p = findProject(params.get('project')) || (params.get('apt') && findApt(params.get('apt'))?.p) || db.projects[0];
   if (!p) { VIEW.innerHTML = '<div class="card">Obyekt yoʻq</div>'; return; }
   const maxF = Math.max(1, ...p.blocks.map(b => b.floors));
-  VIEW.innerHTML = `<div class="toolbar">
+  VIEW.innerHTML = `<div class="view3d" id="v3"><div class="toolbar v3-bar">
     <select id="p3">${db.projects.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
-    <label class="chip">Qavat kesimi: <input type="range" id="cut" min="1" max="${maxF}" value="${maxF}"> <b id="cutV">${maxF}</b></label>
     <label class="chip"><input type="checkbox" id="onlyFree"> Faqat boʻshlarni ajratish</label>
     <div class="seg"><button data-room="0" class="on">Hammasi</button>${[1, 2, 3, 4].map(r => `<button data-room="${r}">${r}x</button>`).join('')}</div>
-    <span class="sp"></span><a class="btn" href="#/shaxmatka">▤ Shaxmatka</a></div>
-  <div class="view3d" id="v3"><div class="overlay">${Object.keys(STATUS).map(k => `<span style="margin-right:10px"><span class="dot" style="background:var(--${k})"></span> ${STATUS[k].t}</span>`).join('')}<br><span class="muted">Sichqoncha: aylantirish · gʻildirak: zoom · bosish: kvartirani tanlash</span></div><div class="pick" id="pick"></div></div>`;
+    <span class="sp"></span>
+    <button class="btn v3-icon v3-dn" id="v3Night" title="Tun" aria-label="Tun"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <button class="btn v3-icon" id="v3Full" title="Kattalashtirish" aria-label="Kattalashtirish"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button></div>
+  <div class="overlay">${Object.keys(STATUS).map(k => `<span style="margin-right:10px"><span class="dot" style="background:var(--${k})"></span> ${STATUS[k].t}</span>`).join('')}<br><span class="muted">Sichqoncha: aylantirish · gʻildirak: zoom · bosish: kvartirani tanlash</span></div>
+  <div class="v3-floors" id="v3Floors"><div class="v3-ft">Qavat</div><button data-fl="0" class="on" title="Hammasi" aria-label="Hammasi"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:auto"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>${Array.from({ length: maxF }, (_, i) => maxF - i).map(f => `<button data-fl="${f}">${f}</button>`).join('')}</div>
+  <div class="v3-tip" id="v3Tip"></div>
+  <div class="apt-panel" id="aptPanel"></div></div>`;
   const el = $('#v3');
   const mod = await loadThree(el); if (!mod || !el.isConnected) return;
+  let aptView = null;
+  const closeApt = () => { aptView?.dispose(); aptView = null; $('#aptPanel')?.classList.remove('show'); };
   const showPick = a => {
-    const pk = $('#pick'); if (!a) { pk.classList.remove('show'); return; }
-    const x = findApt(a.id);
-    pk.innerHTML = `<div class="muted">Blok ${esc(x.b.name)} · ${a.floor}-qavat</div><h3 style="margin:4px 0">Kvartira №${a.num}</h3>${badge(a.status)}
-      <div class="kv" style="margin:10px 0"><div><small>Xona</small><b>${a.rooms}</b></div><div><small>Maydon</small><b>${a.area} m²</b></div><div style="grid-column:1/-1"><small>Narx</small><b>${money(a.price)}</b></div></div>
-      <button class="btn primary sm" id="pkOpen">Batafsil / Bron</button>`;
+    const pk = $('#aptPanel'); if (!a) { closeApt(); return; }
+    const x = findApt(a.id), plan = findPlanFor(p, a);
+    aptView?.dispose(); aptView = null;
+    pk.innerHTML = `<div class="ap-head"><div><div class="muted">Blok ${esc(x.b.name)} · ${a.floor}-qavat</div><h3>Kvartira №${a.num} ${badge(a.status)}</h3>
+        <div class="ap-kv"><span><small>Xona</small><b>${a.rooms}</b></span><span><small>Maydon</small><b>${a.area} m²</b></span><span><small>Narx</small><b>${money(a.price)}</b></span></div></div>
+        <button class="ap-x" id="apX" aria-label="Yopish">✕</button></div>
+      <div class="ap-3d" id="ap3d">${plan ? '' : `<div class="ap-empty"><div>▦</div><b>${a.rooms} xonali kvartira chizmasi hali yuklanmagan</b><span>${canPlans() ? 'Chizma yoki eskizni yuklang — AI undan 3D reja yasaydi. U shu obyektdagi barcha ' + a.rooms + ' xonali kvartiralarda koʻrinadi.' : 'Administrator chizma yuklagach, bu yerda 3D reja koʻrinadi.'}</span></div>`}</div>
+      ${plan && canPlans() ? `<div class="ap-edit" id="apEdit">
+        <div class="ap-edit-row"><div class="ap-dd"><button class="btn sm primary" id="apAdd">+ Mebel</button><div class="ap-menu" id="apMenu">
+          ${FURN_PRESETS.map(([k, t]) => `<button data-fk="${k}">${t}</button>`).join('')}
+          <label class="ap-glb">⬆ GLB model yuklash…<input type="file" id="apGlb" accept=".glb,model/gltf-binary" hidden></label></div></div>
+          <button class="btn sm" id="apAuto" title="Xonalarga qarab qaytadan joylashtirish">Avto jihozlash</button>
+          <button class="btn sm" id="apDone">Tayyor</button></div>
+        <div class="ap-edit-row" id="apSel"><span class="muted">Mebelni bosing va sichqoncha bilan suring</span></div></div>` : ''}
+      <div class="ap-foot">${plan ? `<label class="chip"><input type="checkbox" id="apLab" checked> Xona nomlari</label><label class="chip"><input type="checkbox" id="apFurn" checked> Mebel</label>` : ''}<span class="sp"></span>
+        ${plan && canPlans() ? '<button class="btn sm" id="apEditBtn">✎ Jihozlash</button>' : ''}
+        ${canPlans() ? `<button class="btn sm" id="apUp">${plan ? 'Chizmani almashtirish' : 'Chizma yuklash'}</button>` : ''}
+        <button class="btn primary sm" id="pkOpen">Batafsil / Bron</button></div>`;
     pk.classList.add('show');
+    if (plan) {
+      const selBox = () => $('#apSel');
+      aptView = mod.createPlanView($('#ap3d'), {
+        onFurnitureChange: list => { plan.furniture = list; save(); },
+        onFurnitureSelect: it => {
+          const b = selBox(); if (!b) return;
+          if (!it) { b.innerHTML = '<span class="muted">Mebelni bosing va sichqoncha bilan suring</span>'; return; }
+          const nm = it.kind === 'glb' ? (it.name || 'GLB model') : (FURN_PRESETS.find(x => x[0] === it.kind)?.[1] || it.kind);
+          b.innerHTML = `<b>${esc(nm)}</b><span class="sp"></span><button class="btn sm" data-fa="rl" title="Chapga 90°">⟲</button><button class="btn sm" data-fa="rr" title="Oʻngga 90°">⟳</button>
+            <button class="btn sm" data-fa="r15" title="15° burish">15°</button>${it.kind === 'glb' ? '<button class="btn sm" data-fa="sm" title="Kichraytirish">−</button><button class="btn sm" data-fa="sp" title="Kattalashtirish">+</button>' : ''}
+            <button class="btn sm danger" data-fa="del">Oʻchirish</button>`;
+          $$('[data-fa]', b).forEach(x => x.onclick = () => { const f = aptView.furniture, a = x.dataset.fa;
+            if (a === 'rl') f.rotate(90); if (a === 'rr') f.rotate(-90); if (a === 'r15') f.rotate(15);
+            if (a === 'sm') f.scale(1 / 1.15); if (a === 'sp') f.scale(1.15); if (a === 'del') f.remove(); });
+        },
+      });
+      aptView.setPlan(plan);
+      $('#apLab').onchange = e => aptView?.setLabels(e.target.checked);
+      $('#apFurn').onchange = e => aptView?.furniture.setVisible(e.target.checked);
+      const edit = on => { pk.classList.toggle('editing', on); aptView.furniture.setEditable(on); if (on) { $('#apFurn').checked = true; aptView.furniture.setVisible(true); } };
+      if ($('#apEditBtn')) {
+        $('#apEditBtn').onclick = () => edit(!pk.classList.contains('editing'));
+        $('#apDone').onclick = () => edit(false);
+        $('#apAdd').onclick = e => { e.stopPropagation(); $('#apMenu').classList.toggle('open'); };
+        pk.onclick = e => { if (!e.target.closest('.ap-dd')) $('#apMenu')?.classList.remove('open'); };
+        const addAt = it => { const c = aptView.center(); aptView.furniture.add({ x: Math.round(c.x * 100) / 100, y: Math.round(c.y * 100) / 100, rot: 0, ...it }); $('#apMenu').classList.remove('open'); };
+        $$('[data-fk]', pk).forEach(b => b.onclick = () => addAt({ kind: b.dataset.fk, ...(b.dataset.fk === 'kitchen' ? { len: 2.4 } : {}) }));
+        $('#apGlb').onchange = async e => {
+          const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+          if (!/\.glb$/i.test(f.name)) { toast('Faqat .glb fayl'); return; }
+          toast('Model yuklanmoqda…');
+          try {
+            const r = await api('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+            addAt({ kind: 'glb', url: r.url, name: f.name.replace(/\.glb$/i, '').slice(0, 40) }); toast('Model qoʻshildi ✓');
+          } catch (er) { if (er.message !== 'auth') toast(er.message); }
+        };
+        $('#apAuto').onclick = () => { if (plan.furniture?.length && !confirm('Mebellar xonalarga qarab qaytadan joylashtiriladi. Davom etasizmi?')) return; delete plan.furniture; aptView.setPlan(plan); save(); };
+      }
+    }
+    $('#apX').onclick = closeApt;
     $('#pkOpen').onclick = () => openApt(a.id, () => { view.refresh(); showPick(findApt(a.id).a); });
+    if ($('#apUp')) $('#apUp').onclick = () => openPlanUpload(np => {
+      np.projectId = p.id;
+      db.plans = (db.plans || []).filter(z => !(z.projectId === p.id && z.rooms === a.rooms)); db.plans.unshift(np);
+      save(); showPick(findApt(a.id).a);
+    }, a.rooms);
   };
-  const view = mod.createBuildingView(el, p, { onPick: showPick });
-  cleanup = () => view.dispose();
+  const tip = $('#v3Tip');
+  const showTip = (a, x, y) => {
+    if (!a) { tip.classList.remove('show'); return; }
+    const x2 = findApt(a.id);
+    tip.innerHTML = `<b>№${a.num}</b> · ${a.rooms} xona · ${a.area} m² · ${a.floor}-qavat<br><span class="muted">Blok ${esc(x2?.b.name || '')} · ${money(a.price)}</span> ${badge(a.status)}`;
+    tip.style.left = Math.min(x + 16, el.clientWidth - 260) + 'px'; tip.style.top = Math.max(y - 12, 60) + 'px';
+    tip.classList.add('show');
+  };
+  const view = mod.createBuildingView(el, p, { onPick: showPick, onHover: showTip });
+  // Prezentatsiya: brauzer toʻliq ekrani, ruxsat boʻlmasa — butun oynani egallash (CSS)
+  const setFs = on => { el.classList.toggle('fs', on); document.body.classList.toggle('v3-fs', on); const fb = $('#v3Full'); fb.innerHTML = on ? V3_MIN : V3_MAX; fb.title = on ? 'Kichraytirish (Esc)' : 'Kattalashtirish'; fb.setAttribute('aria-label', fb.title); };
+  const onFs = () => setFs(document.fullscreenElement === el);
+  const onKey = e => { if (e.key === 'Escape' && el.classList.contains('fs') && !document.fullscreenElement) setFs(false); };
+  document.addEventListener('fullscreenchange', onFs); document.addEventListener('keydown', onKey);
+  cleanup = () => { document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('keydown', onKey); if (document.fullscreenElement === el) document.exitFullscreen?.(); setFs(false); aptView?.dispose(); view.dispose(); };
+  $('#v3Full').onclick = async () => {
+    if (el.classList.contains('fs')) { if (document.fullscreenElement) document.exitFullscreen(); else setFs(false); return; }
+    try {
+      if (!document.fullscreenEnabled || !el.requestFullscreen) throw 0;
+      await Promise.race([el.requestFullscreen(), new Promise((_, rej) => setTimeout(rej, 900))]);
+      if (document.fullscreenElement !== el) throw 0;
+    }
+    catch { setFs(true); }
+  };
   if (params.get('apt')) { view.focusApt(params.get('apt')); showPick(findApt(params.get('apt'))?.a); }
   $('#p3').onchange = e => { location.hash = '#/view3d?project=' + e.target.value; };
-  $('#cut').oninput = e => { $('#cutV').textContent = e.target.value; view.setCut(+e.target.value); };
+  $$('[data-fl]').forEach(b => b.onclick = () => {
+    const f = +b.dataset.fl; $$('[data-fl]').forEach(z => z.classList.toggle('on', z === b));
+    view.openFloor(f || null);
+  });
+  // Kun / tun: silliq oʻtish (14:00 ↔ 21:30)
+  let hourNow = 14, night = false, anim = 0;
+  $('#v3Night').onclick = () => {
+    night = !night; const b = $('#v3Night');
+    b.innerHTML = night ? V3_SUN : V3_MOON; b.title = night ? 'Kun' : 'Tun'; b.setAttribute('aria-label', b.title);
+    const from = hourNow, to = night ? 21.5 : 14, t0 = performance.now(); cancelAnimationFrame(anim);
+    const step = now => { if (!el.isConnected) return; const k = Math.min(1, (now - t0) / 1400), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      hourNow = from + (to - from) * e; view.setTime(hourNow); if (k < 1) anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step);
+  };
   let room = 0, only = false;
   const applyF = () => view.setFilter(a => (!only || a.status === 'free') && (!room || a.rooms === room));
   $('#onlyFree').onchange = e => { only = e.target.checked; applyF(); };
@@ -888,6 +1365,286 @@ function applyStaff() {
   db.managers = [...new Set([...names, ...(db.managers || [])])];
 }
 
+/* ---------- Sozlamalar: profil, koʻrinish (rejim + fon), til ---------- */
+const PREF_KEY = 'brickly.prefs', BGIMG_KEY = 'brickly.bgimg';
+const prefs = Object.assign({ theme: 'light', bg: 'none', lang: 'uz' }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
+const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { } };
+
+const BGS = [
+  ['none', 'Oddiy', 'none'],
+  ['iliq', 'Iliq', 'radial-gradient(1100px 700px at 0% 0%,rgba(251,146,60,.30),transparent 60%),radial-gradient(900px 600px at 100% 100%,rgba(244,63,94,.20),transparent 60%)'],
+  ['okean', 'Okean', 'radial-gradient(1100px 700px at 100% 0%,rgba(14,165,233,.28),transparent 60%),radial-gradient(900px 600px at 0% 100%,rgba(37,99,235,.22),transparent 60%)'],
+  ['lavanda', 'Lavanda', 'radial-gradient(1100px 700px at 0% 0%,rgba(167,139,250,.32),transparent 60%),radial-gradient(900px 600px at 100% 100%,rgba(236,72,153,.18),transparent 60%)'],
+  ['yalpiz', 'Yalpiz', 'radial-gradient(1100px 700px at 100% 0%,rgba(52,211,153,.28),transparent 60%),radial-gradient(900px 600px at 0% 100%,rgba(20,184,166,.20),transparent 60%)'],
+  ['shom', 'Shom', 'radial-gradient(1000px 650px at 100% 0%,rgba(251,146,60,.32),transparent 60%),radial-gradient(1000px 650px at 0% 100%,rgba(139,92,246,.28),transparent 60%)'],
+  ['tun', 'Tungi osmon', 'radial-gradient(1200px 800px at 20% -10%,rgba(99,102,241,.35),transparent 60%),radial-gradient(900px 600px at 110% 110%,rgba(14,165,233,.22),transparent 60%),linear-gradient(180deg,rgba(15,23,42,.10),rgba(15,23,42,.10))'],
+];
+const LANGS = [['uz', 'Oʻzbekcha', 'Uzbek'], ['ru', 'Русский', 'Russian'], ['en', 'English', 'Ingliz']];
+
+const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && darkMq.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+darkMq.addEventListener?.('change', () => { if (prefs.theme === 'auto') applyTheme(); });
+function applyBg() {
+  let img = 'none';
+  if (prefs.bg === 'custom') { const d = localStorage.getItem(BGIMG_KEY); img = d ? `url("${d}")` : 'none'; }
+  else img = (BGS.find(b => b[0] === prefs.bg) || BGS[0])[2];
+  document.body.style.setProperty('--app-img', img);
+  document.body.classList.toggle('has-bg', img !== 'none');
+  document.body.classList.toggle('bg-photo', prefs.bg === 'custom' && img !== 'none');
+}
+
+/* --- Tarjima: interfeys matnlari lugʻat orqali (foydalanuvchi maʼlumotlari tarjima qilinmaydi) --- */
+const I18N_ROWS = [
+  ['Vazifa yoʻq', 'Нет задачи', 'No task'], ['Muddati oʻtdi', 'Просрочено', 'Overdue'], ['Filtr', 'Фильтр', 'Filter'], ['Zametka', 'Заметка', 'Note'], ['Vazifa', 'Задача', 'Task'],
+  ['Yuborish', 'Отправить', 'Send'], ['Vidjetlar', 'Виджеты', 'Widgets'], ['Tezkor amallar', 'Быстрые действия', 'Quick actions'], ['Asosiy', 'Основное', 'Main'], ['Statistika', 'Статистика', 'Stats'],
+  ['Masʼul', 'Ответственный', 'Owner'], ['Manba', 'Источник', 'Source'], ['Qiziqish', 'Интерес', 'Interest'], ['Byudjet ($)', 'Бюджет ($)', 'Budget ($)'], ['Yaratilgan', 'Создан', 'Created'],
+  ['Telefon', 'Телефон', 'Phone'], ['Kontakt', 'Контакт', 'Contact'], ['Tanlanmagan', 'Не выбран', 'Not set'], ['Kvartira tanlash', 'Выбрать квартиру', 'Pick an apartment'],
+  ['Bronga oʻtkazish', 'Перевести в бронь', 'Move to booking'], ['Qayta ochish', 'Открыть снова', 'Reopen'], ['Byudjetga mos kvartiralar', 'Квартиры по бюджету', 'Apartments in budget'],
+  ['Bu raqam bilan lid bor', 'Лид с этим номером уже есть', 'A lead with this number exists'], ['Ochish', 'Открыть', 'Open'], ['Qoʻshish', 'Добавить', 'Add'], ['Nomsiz lid', 'Лид без имени', 'Unnamed lead'],
+  ['Zametka yozing…', 'Напишите заметку…', 'Write a note…'], ['Lid ismi yoki telefon raqami…', 'Имя лида или телефон…', 'Lead name or phone…'], ['Barcha manbalar', 'Все источники', 'All sources'],
+  ['Barcha menejerlar', 'Все менеджеры', 'All managers'], ['Hammasi', 'Все', 'All'], ['Manbalar', 'Источники', 'Sources'], ['Filtrni tozalash', 'Сбросить фильтр', 'Clear filter'], ['Voronkada', 'В воронке', 'In funnel'],
+  ['Oxirgi faollik', 'Последняя активность', 'Last activity'], ['Zametkalar', 'Заметки', 'Notes'], ['Vazifalar', 'Задачи', 'Tasks'], ['Bosqichlar tarixi', 'История этапов', 'Stage history'], ['CRM · Lid kartasi', 'CRM · Карточка лида', 'CRM · Lead card'],
+  // menyu va sahifalar
+  ['Dashboard', 'Дашборд', 'Dashboard'], ['CRM · Lidlar', 'CRM · Лиды', 'CRM · Leads'], ['Obyektlar', 'Объекты', 'Projects'], ['Shaxmatka', 'Шахматка', 'Unit grid'],
+  ['3D bino', '3D здание', '3D building'], ['Shartnoma · Toʻlov', 'Договоры · Оплата', 'Contracts · Payments'], ['Ombor', 'Склад', 'Warehouse'], ['Foydalanuvchilar', 'Пользователи', 'Users'],
+  ['Shartnomalar va toʻlovlar', 'Договоры и платежи', 'Contracts and payments'], ['Foydalanuvchilar va faoliyat', 'Пользователи и активность', 'Users and activity'],
+  ['Sozlamalar', 'Настройки', 'Settings'], ['Parolni oʻzgartirish', 'Сменить пароль', 'Change password'], ['Chiqish', 'Выйти', 'Log out'],
+  ['Administrator (rahbar)', 'Администратор (руководитель)', 'Administrator (owner)'], ['Sotuv menejeri', 'Менеджер продаж', 'Sales manager'], ['Kassir', 'Кассир', 'Cashier'], ['Omborchi', 'Кладовщик', 'Storekeeper'],
+  ['Saqlanmoqda…', 'Сохранение…', 'Saving…'], ['Saqlandi ✓', 'Сохранено ✓', 'Saved ✓'], ['Yangilandi ↻', 'Обновлено ↻', 'Updated ↻'],
+  // sozlamalar oynasi
+  ['Profil', 'Профиль', 'Profile'], ['Interfeys', 'Интерфейс', 'Interface'], ['Til', 'Язык', 'Language'],
+  ['Ismingiz va rasmingiz menyuda va hamkasblaringizga koʻrinadi.', 'Ваше имя и фото видны в меню и коллегам.', 'Your name and photo appear in the menu and to colleagues.'],
+  ['Rasm yuklash', 'Загрузить фото', 'Upload photo'], ['Rasmni oʻchirish', 'Удалить фото', 'Remove photo'],
+  ['JPG, PNG yoki WEBP. Rasm 256×256 ga kichraytiriladi.', 'JPG, PNG или WEBP. Фото уменьшается до 256×256.', 'JPG, PNG or WEBP. The photo is resized to 256×256.'],
+  ['Familiya', 'Фамилия', 'Last name'], ['Rejim', 'Режим', 'Mode'], ['Kunduzgi', 'Дневной', 'Light'], ['Tungi', 'Ночной', 'Dark'], ['Tizim boʻyicha', 'Как в системе', 'System'],
+  ['Fon', 'Фон', 'Background'], ['Oddiy', 'Обычный', 'Plain'], ['Iliq', 'Тёплый', 'Warm'], ['Okean', 'Океан', 'Ocean'], ['Lavanda', 'Лаванда', 'Lavender'], ['Yalpiz', 'Мята', 'Mint'],
+  ['Shom', 'Закат', 'Sunset'], ['Tungi osmon', 'Ночное небо', 'Night sky'], ['Oʻz rasmingiz', 'Своё фото', 'Your photo'], ['Rasm tanlash', 'Выбрать фото', 'Choose photo'],
+  ['Rejim, fon va til shu brauzerda saqlanadi.', 'Режим, фон и язык сохраняются в этом браузере.', 'Mode, background and language are saved in this browser.'],
+  ['Interfeys tili', 'Язык интерфейса', 'Interface language'], ['Profil saqlandi', 'Профиль сохранён', 'Profile saved'], ['Ismni kiriting', 'Введите имя', 'Enter your first name'],
+  // umumiy
+  ['Saqlash', 'Сохранить', 'Save'], ['Bekor qilish', 'Отмена', 'Cancel'], ['Yopish', 'Закрыть', 'Close'], ['Tahrirlash', 'Изменить', 'Edit'], ['Oʻchirish', 'Удалить', 'Delete'],
+  ['Yaratish', 'Создать', 'Create'], ['Hammasi', 'Все', 'All'], ['Jami', 'Итого', 'Total'], ['Sana', 'Дата', 'Date'], ['Summa', 'Сумма', 'Amount'], ['Mijoz', 'Клиент', 'Client'],
+  ['Toʻlangan', 'Оплачено', 'Paid'], ['Shartnoma', 'Договор', 'Contract'], ['Shartnomalar', 'Договоры', 'Contracts'], ['Qavat', 'Этаж', 'Floor'], ['Maydon', 'Площадь', 'Area'], ['Narx', 'Цена', 'Price'],
+  ['Menejer', 'Менеджер', 'Manager'], ['Telefon', 'Телефон', 'Phone'], ['Login', 'Логин', 'Login'], ['Parol', 'Пароль', 'Password'], ['1 m² narxi', 'Цена за 1 м²', 'Price per m²'],
+  ['Muddati oʻtgan', 'Просрочено', 'Overdue'], ['Obyekt', 'Объект', 'Project'], ['Qoldiq', 'Остаток', 'Balance'], ['Holat', 'Статус', 'Status'], ['Status', 'Статус', 'Status'], ['Material', 'Материал', 'Material'],
+  ['Rol', 'Роль', 'Role'], ['Nomi', 'Название', 'Name'], ['Ism', 'Имя', 'First name'], ['Xona', 'Комн.', 'Rooms'], ['Xonalar', 'Комнаты', 'Rooms'], ['Usul', 'Способ', 'Method'],
+  ['Kategoriya', 'Категория', 'Category'], ['Kirim', 'Приход', 'Income'], ['Chiqim', 'Расход', 'Outflow'], ['Miqdor', 'Количество', 'Quantity'], ['Manzil', 'Адрес', 'Address'],
+  ['Mijoz F.I.Sh.', 'ФИО клиента', 'Client full name'], ['Qarz', 'Долг', 'Debt'], ['Kun', 'Дней', 'Days'], ['Blok', 'Блок', 'Block'], ['Qavatda', 'На этаже', 'Per floor'], ['Sotuv', 'Продажи', 'Sales'],
+  ['Jadval', 'Таблица', 'Table'], ['Vaqt', 'Время', 'Time'], ['Harakat', 'Действие', 'Action'], ['Kim', 'Кто', 'Who'], ['Turi', 'Тип', 'Type'], ['Qiymat', 'Стоимость', 'Value'], ['Min.', 'Мин.', 'Min.'],
+  ['Faol', 'Активен', 'Active'], ['Bloklangan', 'Заблокирован', 'Blocked'], ['(siz)', '(вы)', '(you)'], ['Yuklanmoqda…', 'Загрузка…', 'Loading…'],
+  // statuslar, bosqichlar, usullar
+  ['Boʻsh', 'Свободно', 'Available'], ['Bron', 'Бронь', 'Booked'], ['Sotilgan', 'Продано', 'Sold'], ['Sotuvda emas', 'Не в продаже', 'Not for sale'], ['sotilgan', 'продано', 'sold'],
+  ['Yangi', 'Новые', 'New'], ['Bogʻlanildi', 'Связались', 'Contacted'], ['Uchrashuv', 'Встреча', 'Meeting'], ['Rad etildi', 'Отказ', 'Lost'],
+  ['Naqd', 'Наличные', 'Cash'], ['Terminal', 'Терминал', 'Card terminal'], ['Bank', 'Банк', 'Bank transfer'], ['Qisman', 'Частично', 'Partial'], ['Kutilmoqda', 'Ожидается', 'Pending'], ['Yopilgan', 'Закрыт', 'Closed'],
+  ['Qoʻngʻiroq', 'Звонок', 'Call'], ['Tavsiya', 'Рекомендация', 'Referral'], ['Sayt', 'Сайт', 'Website'], ['Marketpleys', 'Маркетплейс', 'Marketplace'],
+  // dashboard
+  ['Bugungi tushum', 'Поступления сегодня', 'Today’s revenue'], ['Oy tushumi', 'Поступления за месяц', 'Monthly revenue'], ['Oyda sotildi', 'Продано за месяц', 'Sold this month'],
+  ['Muddati oʻtgan qarz', 'Просроченный долг', 'Overdue debt'], ['Boʻsh kvartiralar', 'Свободные квартиры', 'Available units'], ['Ombor qiymati', 'Стоимость склада', 'Stock value'],
+  ['Tushum dinamikasi (6 oy)', 'Динамика поступлений (6 мес.)', 'Revenue trend (6 months)'], ['Kvartiralar holati', 'Статус квартир', 'Unit status'], ['Qarzdorlar (top)', 'Должники (топ)', 'Top debtors'],
+  ['Qarzdorlar yoʻq 🎉', 'Должников нет 🎉', 'No debtors 🎉'], ['Bugungi toʻlovlar usuli', 'Способы оплаты сегодня', 'Today’s payment methods'], ['Lidlar voronkasi', 'Воронка лидов', 'Lead funnel'],
+  ['Omborda kam qolgan', 'Заканчивается на складе', 'Low stock'], ['Hammasi yetarli', 'Всего достаточно', 'Everything in stock'], ['Yangi lidlar', 'Новые лиды', 'New leads'], ['Barcha lidlar →', 'Все лиды →', 'All leads →'],
+  // CRM
+  ['Yangi lid', 'Новый лид', 'New lead'], ['Ism yoki telefon', 'Имя или телефон', 'Name or phone'], ['Barcha manbalar', 'Все источники', 'All sources'], ['Barcha menejerlar', 'Все менеджеры', 'All managers'],
+  ['2+ kun eʼtiborsiz', '2+ дня без внимания', '2+ days idle'], ['5+ kun', '5+ дней', '5+ days'], ['Nomsiz lid', 'Лид без имени', 'Unnamed lead'], ['Lid kartochkasi', 'Карточка лида', 'Lead card'],
+  ['Manba', 'Источник', 'Source'], ['Qiziqish', 'Интерес', 'Interest'], ['Byudjet ($)', 'Бюджет ($)', 'Budget ($)'], ['Bosqich', 'Этап', 'Stage'], ['Izoh', 'Комментарий', 'Note'],
+  ['Shaxmatkani ochish →', 'Открыть шахматку →', 'Open unit grid →'], ['Endi shaxmatkadan kvartira tanlang', 'Теперь выберите квартиру в шахматке', 'Now pick a unit in the grid'],
+  // obyektlar / shaxmatka
+  ['+ Yangi obyekt (TJM)', '+ Новый объект (ЖК)', '+ New project'], ['+ Blok qoʻshish', '+ Добавить блок', '+ Add block'], ['Narx %', 'Цена %', 'Price %'], ['Blok yoʻq', 'Блоков нет', 'No blocks'],
+  ['Barcha statuslar', 'Все статусы', 'All statuses'], ['№ yoki mijoz', '№ или клиент', '№ or client'], ['Boʻsh qiymati', 'Стоимость свободных', 'Available value'], ['Bron muddati', 'Срок брони', 'Booking expires'],
+  ['Bron qilish', 'Забронировать', 'Book'], ['Shartnoma tuzish', 'Оформить договор', 'Create contract'], ['Bronni uzaytirish', 'Продлить бронь', 'Extend booking'], ['Bronni bekor qilish', 'Отменить бронь', 'Cancel booking'],
+  ['Shartnomani ochish', 'Открыть договор', 'Open contract'], ['Sotuvdan olish', 'Снять с продажи', 'Take off sale'], ['Narxni oʻzgartirish', 'Изменить цену', 'Change price'], ['Sotuvga qaytarish', 'Вернуть в продажу', 'Return to sale'],
+  ['Sizning rolingizda faqat koʻrish mumkin', 'Для вашей роли доступен только просмотр', 'Your role is view-only'], ['🖨 Tijoriy taklif', '🖨 Коммерческое предложение', '🖨 Sales offer'], ['◈ 3D binoda', '◈ В 3D здании', '◈ In 3D building'],
+  // shartnomalar
+  ['Toʻlovlar tarixi', 'История платежей', 'Payment history'], ['Kutilayotgan toʻlovlar', 'Ожидаемые платежи', 'Upcoming payments'], ['Shartnomalar summasi', 'Сумма договоров', 'Contracts total'],
+  ['Barcha obyektlar', 'Все объекты', 'All projects'], ['Faqat qarzdorlar', 'Только должники', 'Debtors only'], ['Keyingi toʻlov', 'Следующий платёж', 'Next payment'], ['Qabul qilgan', 'Принял', 'Received by'],
+  ['Toʻlov qabul qilish', 'Принять оплату', 'Receive payment'], ['Qabul qilish', 'Принять', 'Receive'], ['Shartnomani bekor qilish', 'Расторгнуть договор', 'Cancel contract'], ['🖨 Toʻlov jadvali', '🖨 График платежей', '🖨 Payment schedule'],
+  ['Qidirish: mijoz, №, telefon', 'Поиск: клиент, №, телефон', 'Search: client, №, phone'], ['Toʻlov usuli', 'Способ оплаты', 'Payment method'],
+  // ombor
+  ['Pozitsiyalar', 'Позиции', 'Items'], ['Oy kirimi', 'Приход за месяц', 'Monthly income'], ['Oy chiqimi (sarf)', 'Расход за месяц', 'Monthly usage'], ['Kam qolgan', 'Заканчивается', 'Low stock'],
+  ['minimal qoldiqdan past', 'ниже минимального остатка', 'below minimum'], ['Qoldiqlar', 'Остатки', 'Stock'], ['Kirim / chiqim', 'Приход / расход', 'In / out'], ['Obyektlar boʻyicha sarf', 'Расход по объектам', 'Usage by project'],
+  ['+ Kirim', '+ Приход', '+ Income'], ['− Chiqim (obyektga)', '− Расход (на объект)', '− Issue (to project)'], ['+ Material', '+ Материал', '+ Material'], ['Buyurtma kerak', 'Нужно заказать', 'Reorder'], ['Yetarli', 'Достаточно', 'In stock'],
+  ['Taʼminotchi / Izoh', 'Поставщик / Комментарий', 'Supplier / Note'], ['Sarf yoʻq', 'Расхода нет', 'No usage'],
+  // 3D, foydalanuvchilar, kirish
+  ['Qavat kesimi:', 'Срез этажа:', 'Floor cut:'], ['Faqat boʻshlarni ajratish', 'Выделить только свободные', 'Highlight available only'], ['Batafsil / Bron', 'Подробнее / Бронь', 'Details / Book'],
+  ['+ Foydalanuvchi', '+ Пользователь', '+ User'], ['Rollar va ruxsatlar', 'Роли и права', 'Roles and permissions'], ['Faoliyat jurnali (oxirgi 300)', 'Журнал активности (последние 300)', 'Activity log (last 300)'],
+  ['Tizimga kirish', 'Вход в систему', 'Sign in'], ['Quruvchilar uchun umumiy yechim', 'Единое решение для застройщиков', 'All-in-one platform for developers'], ['Kirish', 'Войти', 'Sign in'],
+  ['Joriy parol', 'Текущий пароль', 'Current password'], ['Yangi parol', 'Новый пароль', 'New password'], ['Takrorlang', 'Повторите', 'Repeat'],
+];
+const I18N = { ru: {}, en: {} };
+for (const [uz, ru, en] of I18N_ROWS) { I18N.ru[uz] = ru; I18N.en[uz] = en; }
+const MON = { uz: ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'], ru: ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'], en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
+const I18N_RULES = [
+  [/^(\d+) ta toʻlov$/, { ru: '$1 платежей', en: '$1 payments' }], [/^(\d+) ta shartnoma$/, { ru: '$1 договоров', en: '$1 contracts' }],
+  [/^→ (\d+) shartnoma$/, { ru: '→ $1 договоров', en: '→ $1 contracts' }], [/^(\d+) ta material kam$/, { ru: 'мало $1 материалов', en: '$1 items low' }],
+  [/^qiymati (.+)$/, { ru: 'на $1', en: 'worth $1' }], [/^(\d+) kv\.$/, { ru: '$1 кв.', en: '$1 units' }], [/^(\d+) kun$/, { ru: '$1 дн.', en: '$1 d' }],
+];
+const T = k => {
+  if (prefs.lang === 'uz') return k;
+  const d = I18N[prefs.lang][k]; if (d) return d;
+  const mi = MON.uz.indexOf(k); if (mi >= 0) return MON[prefs.lang][mi];
+  const md = /^(Yan|Fev|Mar|Apr|May|Iyun|Iyul|Avg|Sen|Okt|Noy|Dek) (\d{4})$/.exec(k); if (md) return MON[prefs.lang][MON.uz.indexOf(md[1])] + ' ' + md[2];
+  for (const [re, to] of I18N_RULES) if (re.test(k)) return k.replace(re, to[prefs.lang]);
+  const c = /^(.+?)\s*:$/.exec(k); if (c && I18N[prefs.lang][c[1]]) return I18N[prefs.lang][c[1]] + ':';  // "Boʻsh:" kabi yorliqlar
+  return k;
+};
+const ORIG = new WeakMap(), ORIG_ATTR = new WeakMap();
+const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'svg']);
+function trText(n) {
+  const p = n.parentNode; if (!p || SKIP.has(p.nodeName) || p.closest?.('[data-noi18n]')) return;
+  const o = ORIG.has(n) ? ORIG.get(n) : n.nodeValue; const k = o.trim(); if (!k) return;
+  const v = T(k); if (v === k && !ORIG.has(n)) return;
+  if (!ORIG.has(n)) {
+    ORIG.set(n, o);
+    // qiymati yoʻq <option> matni qiymat boʻlib xizmat qiladi — tarjimadan oldin asl qiymatni mahkamlaymiz
+    if (p.nodeName === 'OPTION' && !p.hasAttribute('value')) p.setAttribute('value', k);
+  }
+  const nv = v === k ? o : o.replace(k, v); if (n.nodeValue !== nv) n.nodeValue = nv;
+}
+function trAttrs(el) {
+  for (const a of ['placeholder', 'title']) {
+    if (!el.hasAttribute?.(a)) continue;
+    let rec = ORIG_ATTR.get(el); const cur = el.getAttribute(a);
+    const o = rec && a in rec && (rec[a].t === cur) ? rec[a].o : cur;
+    const v = T(o.trim()); if (v === o.trim() && !(rec && a in rec)) continue;
+    if (!rec) { rec = {}; ORIG_ATTR.set(el, rec); }
+    rec[a] = { o, t: v }; if (cur !== v) el.setAttribute(a, v);
+  }
+}
+function trTree(root) {
+  if (root.nodeType === 3) return trText(root);
+  if (root.nodeType !== 1 || SKIP.has(root.nodeName)) return;
+  trAttrs(root);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? trText(n) : trAttrs(n);
+}
+new MutationObserver(ms => { if (prefs.lang === 'uz' && !document.documentElement.dataset.trd) return; for (const m of ms) m.addedNodes.forEach(trTree); })
+  .observe(document.body, { childList: true, subtree: true });
+function applyLang() {
+  document.documentElement.lang = prefs.lang;
+  if (prefs.lang !== 'uz') document.documentElement.dataset.trd = '1';
+  trTree(document.body);
+}
+
+/* --- Profil va menyu --- */
+const initials = n => String(n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const avaHtml = (u, cls) => `<span class="${cls}">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : esc(initials(u.name || u.login))}</span>`;
+function renderMe() {
+  if (!me) return;
+  $('#meBox').innerHTML = `${avaHtml(me, 'me-ava')}<span class="me-txt"><b>${esc(me.name || me.login)}</b><small>${ROLE_NAMES[me.role] || me.role}</small></span>`;
+}
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    if (!/^image\//.test(file.type)) return rej(new Error('Faqat rasm fayli'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Rasm ochilmadi')); };
+    img.src = url;
+  });
+}
+// kvadrat qilib qirqib, 256×256 JPEG ga aylantiradi (~20–40 KB)
+async function avatarData(file) {
+  const img = await loadImage(file), s = Math.min(img.width, img.height), c = document.createElement('canvas');
+  c.width = c.height = 256;
+  c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 256, 256);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+async function bgData(file) {
+  const img = await loadImage(file), k = Math.min(1, 1920 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+const SI = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  palette: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2A5.6 5.6 0 0 0 22 10.8C22 5.9 17.5 2 12 2z"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+};
+
+function openSettings(tab = 'profile') {
+  // profil hali saqlanmagan boʻlsa, ism-familiyani toʻliq ismdan ajratib olamiz
+  const nm = String(me.name || me.login).trim().split(/\s+/);
+  const draft = me.first ? { first: me.first, last: me.last || '', photo: me.photo || '' } : { first: nm[0] || '', last: nm.slice(1).join(' '), photo: me.photo || '' };
+  const m = openModal(`<button class="x" data-close>✕</button>
+    <div class="set-wrap"><aside class="set-nav"><div class="set-title">Sozlamalar</div>
+      <button data-t="profile">${SVG(SI.user, 17)}<span>Profil</span></button>
+      <button data-t="look">${SVG(SI.palette, 17)}<span>Interfeys</span></button>
+      <button data-t="lang">${SVG(SI.globe, 17)}<span>Til</span></button></aside>
+    <section class="set-body" id="setBody"></section></div>`, true);
+  m.classList.add('set-modal');
+  const body = $('#setBody', m);
+  const show = t => {
+    tab = t; $$('.set-nav button', m).forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    if (t === 'profile') {
+      body.innerHTML = `<h3>Profil</h3><p class="muted set-sub">Ismingiz va rasmingiz menyuda va hamkasblaringizga koʻrinadi.</p>
+        <div class="prof-row"><label class="prof-ava" title="Rasm yuklash"><span id="pAva"></span><span class="prof-cam">${SVG(SI.camera, 15)}</span><input type="file" accept="image/*" id="pFile" hidden></label>
+          <div><div class="prof-btns"><label class="btn sm">${SVG(SI.image, 14)} Rasm yuklash<input type="file" accept="image/*" id="pFile2" hidden></label>
+          <button class="btn sm danger" id="pDel" type="button">${SVG(SI.trash, 14)} Rasmni oʻchirish</button></div>
+          <div class="hint">JPG, PNG yoki WEBP. Rasm 256×256 ga kichraytiriladi.</div></div></div>
+        <form class="form" id="pForm"><label>Ism<input name="first" maxlength="40" required value="${esc(draft.first)}"></label>
+          <label>Familiya<input name="last" maxlength="40" value="${esc(draft.last)}"></label>
+          <label>Login<input value="${esc(me.login)}" disabled></label><label>Rol<input value="${esc(T(ROLE_NAMES[me.role] || me.role))}" disabled></label></form>
+        <div class="actions"><button class="btn primary" id="pSave">Saqlash</button></div>`;
+      const paint = () => { $('#pAva', body).outerHTML = avaHtml({ ...me, photo: draft.photo, name: `${draft.first} ${draft.last}` }, 'prof-img" id="pAva'); $('#pDel', body).disabled = !draft.photo; };
+      paint();
+      const form = $('#pForm', body);
+      form.oninput = () => { draft.first = form.first.value; draft.last = form.last.value; if (!draft.photo) paint(); };
+      const pick = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { draft.photo = await avatarData(f); paint(); } catch (er) { toast(er.message); } };
+      $('#pFile', body).onchange = pick; $('#pFile2', body).onchange = pick;
+      $('#pDel', body).onclick = () => { draft.photo = ''; paint(); };
+      const saveP = async () => {
+        if (!draft.first.trim()) { toast(T('Ismni kiriting')); form.first.focus(); return; }
+        const btn = $('#pSave', body); btn.disabled = true;
+        try {
+          const r = await api('/api/profile', { method: 'POST', body: JSON.stringify({ first: draft.first.trim(), last: draft.last.trim(), photo: draft.photo }) });
+          me = r.user; staff = r.staff || staff; if (db) applyStaff(); renderMe(); toast(T('Profil saqlandi'));
+        } catch (er) { toast(er.message); } finally { btn.disabled = false; }
+      };
+      $('#pSave', body).onclick = saveP; form.onsubmit = e => { e.preventDefault(); saveP(); };
+    } else if (t === 'look') {
+      const custom = localStorage.getItem(BGIMG_KEY);
+      body.innerHTML = `<h3>Interfeys</h3><p class="muted set-sub">Rejim, fon va til shu brauzerda saqlanadi.</p>
+        <div class="set-sec">Rejim</div>
+        <div class="theme-opts">${[['light', 'Kunduzgi', SI.sun], ['dark', 'Tungi', SI.moon], ['auto', 'Tizim boʻyicha', SI.monitor]].map(([k, l, ic]) =>
+          `<button class="topt ${prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="tprev tp-${k}"><i></i><i></i><i></i></span><span class="tl">${SVG(ic, 15)} ${l}</span></button>`).join('')}</div>
+        <div class="set-sec">Fon</div>
+        <div class="bg-grid">${BGS.map(([k, l, css]) => `<button class="bgo ${prefs.bg === k ? 'on' : ''}" data-bg="${k}"><span class="bgsw" style="background-image:${css}"></span><span>${l}</span></button>`).join('')}
+          <label class="bgo ${prefs.bg === 'custom' ? 'on' : ''}" ${custom ? 'data-bg="custom"' : ''}><span class="bgsw bg-up" ${custom ? `style="background-image:url('${custom}')"` : ''}>${custom ? '' : SVG(SI.image, 20)}</span>
+            <span>${custom ? 'Oʻz rasmingiz' : 'Rasm tanlash'}</span><input type="file" accept="image/*" id="bgFile" hidden></label></div>
+        ${custom ? `<button class="btn sm ghost" id="bgDel" style="margin-top:10px">${SVG(SI.trash, 14)} Rasmni oʻchirish</button>` : ''}`;
+      $$('[data-th]', body).forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; savePrefs(); applyTheme(); show('look'); });
+      $$('button[data-bg]', body).forEach(b => b.onclick = () => { prefs.bg = b.dataset.bg; savePrefs(); applyBg(); show('look'); });
+      const up = $('label.bgo', body);
+      // oʻz rasmi bor boʻlsa, bosilganda avval uni tanlaydi; qayta bosilsa yangi rasm soʻraydi
+      if (custom) up.onclick = e => { if (prefs.bg !== 'custom') { e.preventDefault(); prefs.bg = 'custom'; savePrefs(); applyBg(); show('look'); } };
+      $('#bgFile', body).onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        try { const d = await bgData(f); localStorage.setItem(BGIMG_KEY, d); prefs.bg = 'custom'; savePrefs(); applyBg(); show('look'); }
+        catch (er) { toast(/quota/i.test(er.name + er.message) ? 'Rasm juda katta, kichikroq rasm tanlang' : er.message); }
+      };
+      const del = $('#bgDel', body);
+      if (del) { del.onclick = () => { localStorage.removeItem(BGIMG_KEY); if (prefs.bg === 'custom') prefs.bg = 'none'; savePrefs(); applyBg(); show('look'); }; }
+    } else {
+      body.innerHTML = `<h3>Til</h3><p class="muted set-sub">Interfeys tili</p>
+        <div class="lang-list">${LANGS.map(([k, l, sub]) => `<button class="lango ${prefs.lang === k ? 'on' : ''}" data-lg="${k}" data-noi18n><span class="lcode">${k.toUpperCase()}</span><span class="lname"><b>${l}</b><small>${sub}</small></span><span class="lchk">${SVG(SI.check, 16)}</span></button>`).join('')}</div>`;
+      $$('[data-lg]', body).forEach(b => b.onclick = () => { if (prefs.lang === b.dataset.lg) return; prefs.lang = b.dataset.lg; savePrefs(); applyLang(); show('lang'); });
+    }
+  };
+  $$('.set-nav button', m).forEach(b => b.onclick = () => show(b.dataset.t));
+  show(tab);
+}
+applyTheme(); applyBg();
+
 /* ---------- auth screens ---------- */
 function authCard(inner) {
   const a = $('#auth'); a.innerHTML = `<div class="auth-card"><div class="logo" style="color:var(--ink);padding:0"><span class="logo-mark">B</span> Brickly</div>${inner}</div>`;
@@ -943,7 +1700,7 @@ async function loadDb() {
 async function start(r) {
   me = r.user; perms = r.perms || { read: [], write: [] }; staff = r.staff || [];
   $('#auth').classList.remove('open');
-  $('#meBox').innerHTML = `<b>${esc(me.name || me.login)}</b><small>${ROLE_NAMES[me.role] || me.role}</small>`;
+  renderMe();
   $$('#nav a').forEach(a => { a.style.display = ROUTES[a.dataset.r]?.[2].includes(me.role) ? '' : 'none'; });
   $$('.admin-only').forEach(b => { b.style.display = isAdmin() ? '' : 'none'; });
   try { await loadDb(); } catch (e) { if (e.message !== 'auth') toast('Maʼlumot yuklanmadi: ' + e.message); return; }
@@ -952,7 +1709,6 @@ async function start(r) {
 }
 
 async function init() {
-  $('#todayLbl').textContent = fmtD(today());
   const menu = $('#meMenu'), meBtn = $('#meBtn');
   const setMenu = open => { menu.classList.toggle('open', open); meBtn.setAttribute('aria-expanded', String(open)); };
   meBtn.onclick = e => { e.stopPropagation(); setMenu(!menu.classList.contains('open')); };
@@ -964,6 +1720,7 @@ async function init() {
     if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
     db = null; VIEW.innerHTML = ''; showLogin();
   };
+  $('#btnSettings').onclick = () => openSettings();
   $('#btnPass').onclick = () => formModal('Parolni oʻzgartirish', [
     { name: 'old', label: 'Joriy parol', type: 'password', required: true, full: true }, { name: 'new', label: 'Yangi parol', type: 'password', required: true }, { name: 'new2', label: 'Takrorlang', type: 'password', required: true },
   ], v => {
@@ -976,5 +1733,6 @@ async function init() {
   try { r = await api('/api/me'); } catch { authCard('<h2>Server bilan aloqa yoʻq</h2><p class="muted">server.ps1 ishga tushirilganini tekshiring.</p>'); return; }
   demoMode = !!r.demo; setupNeedCode = !!r.needCode;
   if (r.setup) showSetup(); else if (!r.user) showLogin(); else await start(r);
+  applyLang();
 }
 init();
