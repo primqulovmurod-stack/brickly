@@ -9,7 +9,8 @@ import { get, put, del, list } from '@vercel/blob';
 import crypto from 'node:crypto';
 // AI kutubxonasi faqat /api/plan-ai da kerak boʻlganda yuklanadi (sovuq ishga tushish tezroq)
 
-const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans'];
+// "integrations" — tokenlar/kalitlar: faqat admin oʻqiydi va yozadi (boshqa rollarga umuman berilmaydi)
+const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans', 'integrations'];
 const ROLES = {
   owner: { read: [], write: [] },
   admin: { read: SECTIONS, write: SECTIONS },

@@ -764,3 +764,121 @@ body.v3-fs .view3d.fs{position:fixed;inset:0;z-index:9999;height:100vh!important
 .ap-menu button:hover,.ap-glb:hover{background:#f1f5f9}
 .ap-glb{border-top:1px solid var(--line);margin-top:4px;padding-top:9px;font-weight:600;color:#ea580c}
 [data-theme="dark"] .ap-edit{background:rgba(249,115,22,.08)}[data-theme="dark"] .ap-menu{background:var(--card,#1e293b)}
+
+/* ---------- Integratsiyalar ---------- */
+.int-h{margin:22px 0 10px;font-size:15px}
+.int-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.int-card{display:flex;align-items:center;gap:12px;padding:16px;border-radius:14px;border:1px solid var(--line);background:var(--panel);color:inherit;font:inherit;text-align:left;cursor:pointer;position:relative;transition:border-color .15s,transform .1s}
+.int-card:hover{border-color:var(--brand);transform:translateY(-1px)}
+.int-list{display:flex;flex-direction:column;gap:10px}
+.int-row{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.int-row .sp{flex:1}
+.int-logo{width:40px;height:40px;flex:0 0 40px;border-radius:50%;display:grid;place-items:center;overflow:hidden}
+.int-logo svg{width:22px;height:22px}
+.int-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.int-txt small{color:var(--muted);font-size:12px}
+.int-chev{margin-left:auto;color:var(--muted);font-size:20px;line-height:1}
+.int-dot{position:absolute;top:12px;right:12px;width:8px;height:8px;border-radius:50%;background:#22c55e}
+.int-maker{font-size:12px}
+.badge.int-off{background:transparent;border:1px solid var(--line);color:var(--muted)}
+
+/* =========================================================
+   Ilm Town uslubi: suzib turgan shisha panellar (Brickly to'q sariq rangida)
+   body.glass — yoqilgan (standart), body.lite — "Yengil rejim": effektlarsiz, tez
+   ========================================================= */
+:root{--r:20px;--glass:rgba(255,255,255,.72);--glass-b:rgba(255,255,255,.55);--glass-line:rgba(15,23,42,.08)}
+html[data-theme="dark"]{--glass:rgba(22,25,33,.68);--glass-b:rgba(255,255,255,.06);--glass-line:rgba(255,255,255,.08)}
+body.glass,body.lite{padding:16px;gap:16px}
+body.glass .sidebar,body.lite .sidebar{height:calc(100vh - 32px);top:16px;border-radius:24px;border:1px solid var(--glass-line);box-shadow:0 20px 50px -20px rgba(15,23,42,.35);overflow:hidden}
+body.glass .sidebar{background:var(--glass);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}
+body.glass main,body.lite main{min-height:calc(100vh - 32px);gap:16px}
+body.glass .topbar,body.lite .topbar{position:sticky;top:16px;border-radius:22px;border:1px solid var(--glass-line);padding:12px 24px;min-height:60px;box-shadow:0 12px 30px -18px rgba(15,23,42,.35)}
+body.glass .topbar{background:var(--glass);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5)}
+body.glass #view,body.lite #view{padding:0 0 24px}
+body.glass .card,body.glass .kpi,body.glass .int-card,body.glass .int-row,body.glass .kcol{background:var(--glass);border-color:var(--glass-line);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border-radius:22px}
+body.glass .modal,body.glass .drawer,body.glass .me-menu{background:var(--glass);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);border:1px solid var(--glass-line)}
+body.glass .modal,body.lite .modal{border-radius:24px}
+body.glass th{background:transparent}
+#nav a{border-radius:12px}
+#nav a.active::before{display:none}
+#nav a.active{background:linear-gradient(90deg,rgba(249,115,22,.16),rgba(249,115,22,.06));box-shadow:inset 0 0 0 1px rgba(249,115,22,.22)}
+html[data-theme="dark"] #nav a.active{color:#fdba74}
+.me{border-radius:16px}
+body.glass .me{background:rgba(249,115,22,.08);border:1px solid rgba(249,115,22,.35)}
+/* To'q fon yoki rasm ustida sarlavha va matn o'qilishi uchun */
+body.glass.bg-deep .topbar h1{color:var(--ink)}
+/* Yengil rejim: blur yo'q, panellar to'liq rangli */
+body.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body.lite .sidebar,body.lite .topbar{background:var(--panel)}
+@media (max-width:900px){body.glass,body.lite{padding:0;gap:0}body.glass .sidebar,body.lite .sidebar{height:auto;border-radius:0;top:0}body.glass .topbar,body.lite .topbar{border-radius:0;top:0}body.glass #view,body.lite #view{padding:12px}}
+
+/* ---------- Interfeys sozlamasi (Ilm Town uslubi) ---------- */
+.ui-head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.ui-head h3{margin:0}.ui-head p{margin:2px 0 0;font-size:13px}
+.ui-ico{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#fb923c,#ea580c);color:#fff;box-shadow:0 6px 16px -6px rgba(234,88,12,.6)}
+.ui-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pill-seg{display:inline-flex;gap:4px;padding:4px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--panel) 70%,transparent)}
+.pill-seg button{border:0;background:transparent;color:var(--ink2);font:inherit;font-weight:600;font-size:13.5px;padding:7px 14px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.pill-seg button:hover{color:var(--ink)}
+.pill-seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12),inset 0 0 0 1px rgba(249,115,22,.35)}
+html[data-theme="dark"] .pill-seg button.on{background:#262b36}
+.switch-row{display:flex;align-items:center;gap:12px;cursor:pointer;font-size:14px;color:var(--ink)}
+.switch-row input{display:none}
+.switch{width:44px;height:26px;flex:0 0 44px;border-radius:999px;background:#cbd5e1;position:relative;transition:background .2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.switch-row input:checked+.switch{background:var(--brand)}
+.switch-row input:checked+.switch::after{transform:translateX(18px)}
+.bg-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.bgt{border:0;background:transparent;padding:0;cursor:pointer;font:inherit;color:var(--ink);display:flex;flex-direction:column;gap:8px;align-items:stretch;text-align:center}
+.bgt-sw{position:relative;aspect-ratio:4/3;border-radius:16px;background-size:cover;background-position:center;border:2px solid var(--line);display:grid;place-items:center;color:var(--muted);transition:transform .12s,border-color .12s}
+.bgt-sw i{position:absolute;left:10px;right:10px;bottom:10px;height:8px;border-radius:99px;background:rgba(255,255,255,.55)}
+.bgt:hover .bgt-sw{transform:translateY(-2px)}
+.bgt.on .bgt-sw{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
+.bgt.on .bgt-sw::after{content:"✓";position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:var(--brand);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
+.bgt-up{border-style:dashed}
+.bgt-l{font-size:13px;font-weight:600}
+@media (max-width:700px){.ui-cols{grid-template-columns:1fr}}
+
+/* ---------- Integratsiya oynalari ---------- */
+.imod-modal{width:820px}
+.modal.wide.imod-modal{width:1080px}
+.int-logo-lg{width:56px;height:56px;flex-basis:56px}.int-logo-lg svg{width:30px;height:30px}
+.int-logo-xl{width:120px;height:120px;flex-basis:120px}.int-logo-xl svg{width:56px;height:56px}
+.imod-split{display:grid;grid-template-columns:200px 1fr;gap:24px}
+.imod-left{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-right:20px;border-right:1px solid var(--line)}
+.imod-left b{display:block;font-size:15px}.imod-left small{color:var(--muted);font-size:12px}
+.imod-right h4{margin:0 0 4px;font-size:15px}.imod-right h5{margin:18px 0 2px;font-size:14px}
+.imod-right p.muted{margin:0 0 12px;font-size:13px}
+.imod-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.imod-tabs button{border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.imod-tabs button.on{color:var(--ink);border-bottom-color:var(--brand)}
+.imod-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.imod-checks li{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.imod-checks svg{width:18px;height:18px;flex:0 0 18px;margin-top:1px}
+.imod-text{font-size:14px;color:var(--ink2);line-height:1.55;margin:0 0 12px}
+.imod-hero{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 16px}
+.imod-btns{display:flex;gap:10px;flex-wrap:wrap}
+.btn.green{background:linear-gradient(180deg,#22c55e,#16a34a);border-color:#15803d;color:#fff;box-shadow:0 6px 18px -6px rgba(22,163,74,.6)}
+.btn.green:hover{background:linear-gradient(180deg,#16a34a,#15803d)}
+.imod-conn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid rgba(34,197,94,.35);background:rgba(34,197,94,.08);margin-bottom:12px;font-size:14px}
+.imod-conn svg{width:18px;height:18px}.imod-conn .btn{margin-left:auto}
+.imod-acc{display:flex;align-items:center;gap:10px;margin:6px 0 16px}
+.imod-ava{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#fb923c,#ea580c);color:#fff;font-weight:700}
+.linkbtn{border:0;background:transparent;font:inherit;font-weight:600;color:var(--blue);cursor:pointer;padding:4px 6px}
+.linkbtn.danger{color:var(--sold)}
+.linkbtn:disabled{opacity:.45;cursor:not-allowed}
+.imod-box{border:1px solid var(--line);border-radius:16px;padding:16px;margin:4px 0 18px}
+.imod-item{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+.icon-del{border:0;background:transparent;cursor:pointer;color:var(--sold);font-size:13px;padding:2px 4px}
+.imod-det{margin:10px 0}.imod-det summary{cursor:pointer;font-weight:600;font-size:14px;margin-bottom:8px}
+.imod-det textarea{width:100%;margin-bottom:8px}
+.imod-form{margin-top:12px}
+.fb-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:8px}
+.fb-tool{border:1px solid var(--line);border-radius:16px;padding:18px 14px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;min-height:200px}
+.fb-tool b{font-size:15px}.fb-tool small{color:var(--muted);font-size:12px}
+.fb-ic{font-size:22px}
+.fb-forms{width:100%;margin-top:8px;border-top:1px solid var(--line);padding-top:8px;text-align:left}
+.fb-forms-h{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px}
+.fb-form{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-weight:600;font-size:13.5px}
+.fb-ad{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px}
+@media (max-width:860px){.imod-split{grid-template-columns:1fr}.imod-left{border-right:0;padding-right:0;border-bottom:1px solid var(--line);padding-bottom:14px;flex-direction:row;flex-wrap:wrap;align-items:center}.fb-tools{grid-template-columns:1fr 1fr}}

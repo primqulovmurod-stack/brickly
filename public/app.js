@@ -50,7 +50,7 @@ const KIC = {
 function setSave(txt, err) { const s = $('#saveState'); s.textContent = txt; s.classList.toggle('err', !!err); }
 
 /* ---------- auth / rollar ---------- */
-const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans'];
+const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans', 'integrations'];
 const ROLE_NAMES = { owner: 'Platforma egasi', admin: 'Administrator (rahbar)', menejer: 'Sotuv menejeri', kassir: 'Kassir', omborchi: 'Omborchi' };
 const ROLE_CAN = {
   owner: [],
@@ -100,7 +100,7 @@ const sectionValue = sec => sec === 'meta' ? { version: 2, company: db.company, 
 let lastSaved = {};
 let saveTimer, saving = false, batchSave = null; // null — hali nomaʼlum, true — server batch'ni biladi, false — bilmaydi
 // projects birinchi: kvartira holati boshqa xodim tomonidan oʻzgargan boʻlsa, shartnoma yozilmaydi
-const SAVE_ORDER = ['projects', 'deals', 'payments', 'leads', 'materials', 'moves', 'plans', 'meta'];
+const SAVE_ORDER = ['projects', 'deals', 'payments', 'leads', 'materials', 'moves', 'plans', 'integrations', 'meta'];
 const hasPending = () => saving || !!saveTimer || SAVE_ORDER.some(sec => perms.write.includes(sec) && db && JSON.stringify(sectionValue(sec)) !== lastSaved[sec]);
 function save() {
   setSave('Saqlanmoqda…'); clearTimeout(saveTimer);
@@ -338,7 +338,8 @@ const ROUTES = {
   shaxmatka: ['Shaxmatka', renderShaxmatka, ['admin', 'menejer', 'kassir']], view3d: ['3D bino', render3D, ALL],
   crm: ['CRM · Lidlar', renderCRM, ['admin', 'menejer']], lead: ['CRM · Lid kartasi', renderLead, ['admin', 'menejer']],
   deals: ['Shartnomalar va toʻlovlar', renderDeals, ['admin', 'menejer', 'kassir']], warehouse: ['Ombor', renderWarehouse, ['admin', 'omborchi']],
-  users: ['Foydalanuvchilar va faoliyat', renderUsers, A],
+  users: ['Xodimlar va faoliyat', renderUsers, A],
+  integrations: ['Integratsiyalar', renderIntegrations, A],
   admin: ['Admin panel — mijozlar', renderAdmin, ['owner']],
 };
 const HOME = { owner: 'admin', admin: 'dashboard', menejer: 'shaxmatka', kassir: 'deals', omborchi: 'warehouse' };
@@ -1353,7 +1354,7 @@ async function renderUsers() {
   VIEW.innerHTML = `
   <div class="row">
     <div class="card grow" style="flex:3">
-      <div class="toolbar"><h3 style="margin:0">Foydalanuvchilar</h3><span class="sp"></span><button class="btn primary" id="addUser">+ Foydalanuvchi</button></div>
+      <div class="toolbar"><h3 style="margin:0">Xodimlar</h3><span class="sp"></span><button class="btn primary" id="addUser">+ Xodim</button></div>
       <table><tr><th>Ism</th><th>Login</th><th>Rol</th><th>Holat</th><th></th></tr>
       ${users.map(u => `<tr><td><b>${esc(u.name)}</b>${u.login === me.login ? ' <span class="muted">(siz)</span>' : ''}</td><td>${esc(u.login)}</td><td>${roleBadge(u.role)}</td>
         <td>${u.active ? '<span class="badge b-free">Faol</span>' : '<span class="badge b-gray">Bloklangan</span>'}</td>
@@ -1404,18 +1405,19 @@ function applyStaff() {
 
 /* ---------- Sozlamalar: profil, koʻrinish (rejim + fon), til ---------- */
 const PREF_KEY = 'brickly.prefs', BGIMG_KEY = 'brickly.bgimg';
-const prefs = Object.assign({ theme: 'light', bg: 'none', lang: 'uz' }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
+const prefs = Object.assign({ theme: 'light', bg: 'tuman', lang: 'uz', lite: false }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { } };
 
+// Fonlar (Ilm Town uslubida katta kartochkalar). Eski nomlar (iliq, lavanda…) avtomatik eng yaqiniga oʻtadi.
 const BGS = [
-  ['none', 'Oddiy', 'none'],
-  ['iliq', 'Iliq', 'radial-gradient(1100px 700px at 0% 0%,rgba(251,146,60,.30),transparent 60%),radial-gradient(900px 600px at 100% 100%,rgba(244,63,94,.20),transparent 60%)'],
-  ['okean', 'Okean', 'radial-gradient(1100px 700px at 100% 0%,rgba(14,165,233,.28),transparent 60%),radial-gradient(900px 600px at 0% 100%,rgba(37,99,235,.22),transparent 60%)'],
-  ['lavanda', 'Lavanda', 'radial-gradient(1100px 700px at 0% 0%,rgba(167,139,250,.32),transparent 60%),radial-gradient(900px 600px at 100% 100%,rgba(236,72,153,.18),transparent 60%)'],
-  ['yalpiz', 'Yalpiz', 'radial-gradient(1100px 700px at 100% 0%,rgba(52,211,153,.28),transparent 60%),radial-gradient(900px 600px at 0% 100%,rgba(20,184,166,.20),transparent 60%)'],
-  ['shom', 'Shom', 'radial-gradient(1000px 650px at 100% 0%,rgba(251,146,60,.32),transparent 60%),radial-gradient(1000px 650px at 0% 100%,rgba(139,92,246,.28),transparent 60%)'],
-  ['tun', 'Tungi osmon', 'radial-gradient(1200px 800px at 20% -10%,rgba(99,102,241,.35),transparent 60%),radial-gradient(900px 600px at 110% 110%,rgba(14,165,233,.22),transparent 60%),linear-gradient(180deg,rgba(15,23,42,.10),rgba(15,23,42,.10))'],
+  ['tuman', 'Tuman', 'radial-gradient(900px 600px at 0% 0%,rgba(191,219,254,.75),transparent 60%),radial-gradient(900px 600px at 100% 100%,rgba(251,207,232,.75),transparent 60%),linear-gradient(135deg,#f8fafc,#fdf2f8)'],
+  ['aurora', 'Aurora', 'radial-gradient(800px 600px at 15% 10%,rgba(96,165,250,.9),transparent 60%),radial-gradient(700px 500px at 85% 15%,rgba(192,132,252,.85),transparent 60%),radial-gradient(800px 600px at 50% 100%,rgba(94,234,212,.85),transparent 60%),linear-gradient(135deg,#bfdbfe,#e9d5ff)'],
+  ['atirgul', 'Atirgul', 'linear-gradient(180deg,#f2c6c6 0%,#c76b75 55%,#8b2a35 100%)'],
+  ['okean', 'Okean', 'radial-gradient(800px 600px at 90% 20%,rgba(59,130,246,.95),transparent 60%),radial-gradient(800px 600px at 10% 90%,rgba(29,78,216,.95),transparent 60%),linear-gradient(135deg,#93c5fd,#2563eb)'],
+  ['grafit', 'Grafit', 'linear-gradient(180deg,#f3f4f6,#d1d5db)'],
 ];
+const BG_OLD = { none: 'grafit', iliq: 'atirgul', lavanda: 'aurora', yalpiz: 'aurora', shom: 'atirgul', tun: 'okean' };
+if (BG_OLD[prefs.bg]) prefs.bg = BG_OLD[prefs.bg];
 const LANGS = [['uz', 'Oʻzbekcha', 'Uzbek'], ['ru', 'Русский', 'Russian'], ['en', 'English', 'Ingliz']];
 
 const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1431,6 +1433,10 @@ function applyBg() {
   document.body.style.setProperty('--app-img', img);
   document.body.classList.toggle('has-bg', img !== 'none');
   document.body.classList.toggle('bg-photo', prefs.bg === 'custom' && img !== 'none');
+  document.body.classList.toggle('bg-deep', ['atirgul', 'okean'].includes(prefs.bg) || prefs.bg === 'custom');
+  // Shisha panellar (Ilm Town uslubi); "Yengil rejim" yoqilsa — effektlarsiz, tez
+  document.body.classList.toggle('glass', !prefs.lite);
+  document.body.classList.toggle('lite', !!prefs.lite);
 }
 
 /* --- Tarjima: interfeys matnlari lugʻat orqali (foydalanuvchi maʼlumotlari tarjima qilinmaydi) --- */
@@ -1446,8 +1452,10 @@ const I18N_ROWS = [
   ['Oxirgi faollik', 'Последняя активность', 'Last activity'], ['Zametkalar', 'Заметки', 'Notes'], ['Vazifalar', 'Задачи', 'Tasks'], ['Bosqichlar tarixi', 'История этапов', 'Stage history'], ['CRM · Lid kartasi', 'CRM · Карточка лида', 'CRM · Lead card'],
   // menyu va sahifalar
   ['Dashboard', 'Дашборд', 'Dashboard'], ['CRM · Lidlar', 'CRM · Лиды', 'CRM · Leads'], ['Obyektlar', 'Объекты', 'Projects'], ['Shaxmatka', 'Шахматка', 'Unit grid'],
-  ['3D bino', '3D здание', '3D building'], ['Shartnoma · Toʻlov', 'Договоры · Оплата', 'Contracts · Payments'], ['Ombor', 'Склад', 'Warehouse'], ['Foydalanuvchilar', 'Пользователи', 'Users'],
-  ['Shartnomalar va toʻlovlar', 'Договоры и платежи', 'Contracts and payments'], ['Foydalanuvchilar va faoliyat', 'Пользователи и активность', 'Users and activity'],
+  ['3D bino', '3D здание', '3D building'], ['Shartnoma · Toʻlov', 'Договоры · Оплата', 'Contracts · Payments'], ['Ombor', 'Склад', 'Warehouse'], ['Xodimlar', 'Сотрудники', 'Employees'], ['Integratsiyalar', 'Интеграции', 'Integrations'],
+  ['Shartnomalar va toʻlovlar', 'Договоры и платежи', 'Contracts and payments'], ['Xodimlar va faoliyat', 'Сотрудники и активность', 'Employees and activity'],
+  ['+ Xodim', '+ Сотрудник', '+ Employee'], ['Ulash', 'Подключить', 'Connect'], ['Ulangan', 'Подключено', 'Connected'], ['Ulanmagan', 'Не подключено', 'Not connected'], ['Sozlash', 'Настроить', 'Configure'], ['Uzish', 'Отключить', 'Disconnect'],
+  ['Messenjerlar va ijtimoiy tarmoqlar', 'Мессенджеры и соцсети', 'Messengers and social'], ['Telefoniya va SMS', 'Телефония и SMS', 'Telephony and SMS'],
   ['Sozlamalar', 'Настройки', 'Settings'], ['Parolni oʻzgartirish', 'Сменить пароль', 'Change password'], ['Chiqish', 'Выйти', 'Log out'],
   ['Administrator (rahbar)', 'Администратор (руководитель)', 'Administrator (owner)'], ['Sotuv menejeri', 'Менеджер продаж', 'Sales manager'], ['Kassir', 'Кассир', 'Cashier'], ['Omborchi', 'Кладовщик', 'Storekeeper'],
   ['Saqlanmoqda…', 'Сохранение…', 'Saving…'], ['Saqlandi ✓', 'Сохранено ✓', 'Saved ✓'], ['Yangilandi ↻', 'Обновлено ↻', 'Updated ↻'],
@@ -1615,8 +1623,7 @@ function openSettings(tab = 'profile') {
   const m = openModal(`<button class="x" data-close>✕</button>
     <div class="set-wrap"><aside class="set-nav"><div class="set-title">Sozlamalar</div>
       <button data-t="profile">${SVG(SI.user, 17)}<span>Profil</span></button>
-      <button data-t="look">${SVG(SI.palette, 17)}<span>Interfeys</span></button>
-      <button data-t="lang">${SVG(SI.globe, 17)}<span>Til</span></button></aside>
+      <button data-t="look">${SVG(SI.palette, 17)}<span>Interfeys</span></button></aside>
     <section class="set-body" id="setBody"></section></div>`, true);
   m.classList.add('set-modal');
   const body = $('#setBody', m);
@@ -1650,18 +1657,25 @@ function openSettings(tab = 'profile') {
       $('#pSave', body).onclick = saveP; form.onsubmit = e => { e.preventDefault(); saveP(); };
     } else if (t === 'look') {
       const custom = localStorage.getItem(BGIMG_KEY);
-      body.innerHTML = `<h3>Interfeys</h3><p class="muted set-sub">Rejim, fon va til shu brauzerda saqlanadi.</p>
-        <div class="set-sec">Rejim</div>
-        <div class="theme-opts">${[['light', 'Kunduzgi', SI.sun], ['dark', 'Tungi', SI.moon], ['auto', 'Tizim boʻyicha', SI.monitor]].map(([k, l, ic]) =>
-          `<button class="topt ${prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="tprev tp-${k}"><i></i><i></i><i></i></span><span class="tl">${SVG(ic, 15)} ${l}</span></button>`).join('')}</div>
+      body.innerHTML = `<div class="ui-head"><span class="ui-ico">${SVG(SI.palette, 18)}</span><div><h3>Interfeys</h3><p class="muted">Til va koʻrinish rejimi</p></div></div>
+        <div class="ui-cols">
+          <div><div class="set-sec">Interfeys tili</div>
+            <div class="pill-seg">${[['uz', 'Oʻzbekcha'], ['en', 'English'], ['ru', 'Русский']].map(([k, l]) => `<button class="${prefs.lang === k ? 'on' : ''}" data-lg="${k}" data-noi18n>${l}</button>`).join('')}</div></div>
+          <div><div class="set-sec">Rejim</div>
+            <div class="pill-seg">${[['light', 'Kunduzgi', SI.sun], ['dark', 'Tungi', SI.moon], ['auto', 'Tizim', SI.monitor]].map(([k, l, ic]) => `<button class="${prefs.theme === k ? 'on' : ''}" data-th="${k}">${SVG(ic, 15)} ${l}</button>`).join('')}</div></div>
+        </div>
+        <div class="set-sec">Yengil rejim</div>
+        <label class="switch-row"><input type="checkbox" id="liteSw" ${prefs.lite ? 'checked' : ''}><span class="switch"></span><span>Shisha effektlarisiz — eski yoki kuchsiz kompyuterlarda sayt tezroq ishlaydi</span></label>
         <div class="set-sec">Fon</div>
-        <div class="bg-grid">${BGS.map(([k, l, css]) => `<button class="bgo ${prefs.bg === k ? 'on' : ''}" data-bg="${k}"><span class="bgsw" style="background-image:${css}"></span><span>${l}</span></button>`).join('')}
-          <label class="bgo ${prefs.bg === 'custom' ? 'on' : ''}" ${custom ? 'data-bg="custom"' : ''}><span class="bgsw bg-up" ${custom ? `style="background-image:url('${custom}')"` : ''}>${custom ? '' : SVG(SI.image, 20)}</span>
-            <span>${custom ? 'Oʻz rasmingiz' : 'Rasm tanlash'}</span><input type="file" accept="image/*" id="bgFile" hidden></label></div>
+        <div class="bg-tiles">${BGS.map(([k, l, css]) => `<button class="bgt ${prefs.bg === k ? 'on' : ''}" data-bg="${k}"><span class="bgt-sw" style="background-image:${css}"><i></i></span><span class="bgt-l">${l}</span></button>`).join('')}
+          <label class="bgt ${prefs.bg === 'custom' ? 'on' : ''}" ${custom ? 'data-bg="custom"' : ''}><span class="bgt-sw ${custom ? '' : 'bgt-up'}" ${custom ? `style="background-image:url('${custom}')"` : ''}>${custom ? '<i></i>' : SVG(SI.image, 22)}</span>
+            <span class="bgt-l">Mening rasmim</span><input type="file" accept="image/*" id="bgFile" hidden></label></div>
         ${custom ? `<button class="btn sm ghost" id="bgDel" style="margin-top:10px">${SVG(SI.trash, 14)} Rasmni oʻchirish</button>` : ''}`;
       $$('[data-th]', body).forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; savePrefs(); applyTheme(); show('look'); });
+      $$('[data-lg]', body).forEach(b => b.onclick = () => { if (prefs.lang === b.dataset.lg) return; prefs.lang = b.dataset.lg; savePrefs(); applyLang(); show('look'); });
+      $('#liteSw', body).onchange = e => { prefs.lite = e.target.checked; savePrefs(); applyBg(); };
       $$('button[data-bg]', body).forEach(b => b.onclick = () => { prefs.bg = b.dataset.bg; savePrefs(); applyBg(); show('look'); });
-      const up = $('label.bgo', body);
+      const up = $('label.bgt', body);
       // oʻz rasmi bor boʻlsa, bosilganda avval uni tanlaydi; qayta bosilsa yangi rasm soʻraydi
       if (custom) up.onclick = e => { if (prefs.bg !== 'custom') { e.preventDefault(); prefs.bg = 'custom'; savePrefs(); applyBg(); show('look'); } };
       $('#bgFile', body).onchange = async e => {
@@ -1681,6 +1695,170 @@ function openSettings(tab = 'profile') {
   show(tab);
 }
 applyTheme(); applyBg();
+
+/* ================= INTEGRATSIYALAR (mijoz administratori) =================
+   Ulanish maʼlumotlari "integrations" boʻlimida saqlanadi — uni server faqat administratorga beradi. */
+const INT_LOGO = {
+  telegram: '<span class="int-logo" style="background:#2aabee"><svg viewBox="0 0 24 24" fill="#fff"><path d="M21.5 4.3 2.9 11.5c-1.3.5-1.3 1.2-.2 1.5l4.8 1.5 1.8 5.6c.2.6.4.8.8.8.4 0 .6-.2.9-.5l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.3-1.5zM8.8 14.1l9.6-6.1c.5-.3.9-.1.5.2l-8 7.3-.3 3.4z"/></svg></span>',
+  instagram: '<span class="int-logo" style="background:radial-gradient(circle at 30% 110%,#fdf497 0,#fd5949 45%,#d6249f 60%,#285aeb 90%)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r=".9" fill="#fff" stroke="none"/></svg></span>',
+  facebook: '<span class="int-logo" style="background:#1877f2"><svg viewBox="0 0 24 24" fill="#fff"><path d="M13.5 21v-7.5h2.6l.4-3.1h-3V8.5c0-.9.3-1.5 1.5-1.5h1.6V4.2a21 21 0 0 0-2.3-.1c-2.3 0-3.9 1.4-3.9 4v2.3H7.8v3.1h2.6V21z"/></svg></span>',
+  onlinepbx: '<span class="int-logo" style="background:#111;box-shadow:inset 0 0 0 3px #22c55e"><b style="color:#fff;font-size:11px;letter-spacing:-.02em">pbx</b></span>',
+  eskiz: '<span class="int-logo" style="background:linear-gradient(135deg,#7c3aed,#c026d3)"><b style="color:#fff;background:#ec4899;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;font-size:13px">e</b></span>',
+};
+const INTEGRATIONS = [
+  { key: 'telegram', group: 'msg', name: 'Telegram', desc: 'Shaxsiy chatlar Inboxʼga keladi', maker: 'Telegram',
+    help: 'Telegramʼda <b>@BotFather</b> ga <code>/newbot</code> yozing, bot yarating va bergan tokenni shu yerga qoʻying. Mijozlar botga yozganda xabar lid sifatida CRMʼga tushadi.',
+    fields: [{ name: 'botToken', label: 'Bot token', secret: true, required: true, ph: '123456789:AA…' }, { name: 'botName', label: 'Bot nomi (@username)', ph: '@kompaniya_bot' }] },
+  { key: 'instagram', group: 'msg', name: 'Instagram', desc: 'Direct xabarlari va izohlar Inboxʼga keladi', maker: 'Meta',
+    help: 'Instagram akkaunt <b>Professional (Business)</b> boʻlishi va Facebook sahifaga ulangan boʻlishi kerak. Maʼlumotlar Meta Business Suite → Sozlamalar boʻlimida.',
+    fields: [{ name: 'accountId', label: 'Instagram Business akkaunt ID', required: true, ph: '1784…' }, { name: 'pageToken', label: 'Sahifa access token', secret: true, required: true, ph: 'EAAG…' }] },
+  { key: 'facebook', group: 'msg', name: 'Facebook', desc: 'Target formalaridan lidlar Inboxʼga keladi', maker: 'Meta',
+    help: 'Facebook reklamadagi <b>Lead Ads</b> formalari toʻldirilganda mijoz avtomatik lid boʻlib tushadi. Sahifa ID va tokenni Meta Business Suite dan oling.',
+    fields: [{ name: 'pageId', label: 'Facebook sahifa ID', required: true, ph: '1029…' }, { name: 'pageToken', label: 'Sahifa access token', secret: true, required: true, ph: 'EAAG…' }, { name: 'formIds', label: 'Lid forma ID lari (vergul bilan, ixtiyoriy)', ph: 'boʻsh — barcha formalar' }] },
+  { key: 'onlinepbx', group: 'tel', name: 'onlinePBX', desc: 'Telefoniya', maker: 'onlinePBX',
+    help: 'Kiruvchi qoʻngʻiroqlar lid kartasiga yoziladi, menejer CRMʼdan bir bosishda qoʻngʻiroq qiladi. Domen va API kalit onlinePBX kabinetida: Sozlamalar → API.',
+    fields: [{ name: 'domain', label: 'Domen', required: true, ph: 'kompaniya.onpbx.ru' }, { name: 'apiKey', label: 'API kalit', secret: true, required: true }] },
+  { key: 'eskiz', group: 'tel', name: 'SMS Eskiz.uz', desc: 'SMS xabarnomalar', maker: 'Eskiz.uz',
+    help: 'Toʻlov eslatmalari, bron tasdigʻi va boshqa SMSʼlar Eskiz orqali yuboriladi. Maʼlumotlar my.eskiz.uz kabinetida.',
+    fields: [{ name: 'email', label: 'Eskiz email', required: true, ph: 'info@kompaniya.uz' }, { name: 'secret', label: 'Secret key', secret: true, required: true }, { name: 'sender', label: 'Yuboruvchi nomi', ph: '4546' }] },
+];
+const intState = key => db.integrations.find(x => x.key === key) || null;
+const intBadge = st => st?.enabled ? '<span class="badge b-free">Ulangan</span>' : '<span class="badge int-off">Ulanmagan</span>';
+function renderIntegrations() {
+  const card = d => { const st = intState(d.key); return `<button class="int-card" data-int="${d.key}">${INT_LOGO[d.key]}
+      <span class="int-txt"><b>${d.name}</b><small>${esc(d.desc)}</small></span>${st?.enabled ? '<span class="int-dot" title="Ulangan"></span>' : ''}<span class="int-chev">›</span></button>`; };
+  const row = d => { const st = intState(d.key); return `<div class="int-row">${INT_LOGO[d.key]}
+      <span class="int-txt"><b>${d.name}</b><small>${esc(d.desc)}</small></span><span class="sp"></span>
+      ${intBadge(st)}<span class="muted int-maker">Ishlab chiqaruvchi: ${esc(d.maker)}</span>
+      <button class="btn sm" data-int="${d.key}">${st?.enabled ? 'Sozlash' : 'Ulash'}</button></div>`; };
+  VIEW.innerHTML = `
+  <div class="readonly-note">Ulanish maʼlumotlari (tokenlar, kalitlar) faqat administratorga koʻrinadi. Hozir ular xavfsiz saqlanadi; xabar va lidlarni avtomatik qabul qilish keyingi bosqichda shu sozlamalar asosida yoqiladi.</div>
+  <h3 class="int-h">Messenjerlar va ijtimoiy tarmoqlar</h3>
+  <div class="int-grid">${INTEGRATIONS.filter(d => d.group === 'msg').map(card).join('')}</div>
+  <h3 class="int-h">Telefoniya va SMS</h3>
+  <div class="int-list">${INTEGRATIONS.filter(d => d.group === 'tel').map(row).join('')}</div>`;
+  $$('[data-int]').forEach(b => b.onclick = () => openIntegration(INTEGRATIONS.find(d => d.key === b.dataset.int)));
+}
+/* --- Integratsiya oynalari (Ilm Town uslubi) --- */
+const INT_INFO = {
+  onlinepbx: { site: 'https://onlinepbx.ru', about: 'IP-telefoniya: qoʻngʻiroqlar toʻgʻridan-toʻgʻri CRM ichidan, yozuvlari mijoz kartochkasida.',
+    features: ['Mijozga bir bosishda CRMʼdan qoʻngʻiroq qilish', 'Kiruvchi qoʻngʻiroqda mijoz ismi chiqadi va kartochkasiga oʻtish mumkin', 'Yangi raqamdan qoʻngʻiroq — lid avtomatik yaratiladi, oʻtkazib yuborilganda — vazifa', 'Qoʻngʻiroqlar tarixi va yozuvlarini tinglash', 'Qoʻngʻiroq menejerga (masʼulga) yoʻnaltiriladi'],
+    perms: ['Qoʻngʻiroqlar tarixini oʻqish', 'Qoʻngʻiroq yozuvlarini tinglash', 'Raqam terish (SIP)', 'Webhook orqali qoʻngʻiroq hodisalarini qabul qilish'],
+    status: st => [`Domen: ${esc(st.domain || '—')}`, 'Webhook — qoʻngʻiroqlar CRMʼga yoziladi', 'API kalit — qoʻngʻiroq yozuvlarini tinglash', 'SIP — CRMʼdan bir bosishda qoʻngʻiroq'] },
+  eskiz: { site: 'https://eskiz.uz', about: 'Oʻzbekiston raqamlariga SMS: kartochkadan, shablon boʻyicha yoki voronka bosqichida avtomatik.',
+    features: ['SMSʼni toʻgʻridan-toʻgʻri lid yoki mijoz kartochkasidan yuborish', 'SMS shablonlari (ism, obyekt, sana kabi maydonlar bilan)', 'Voronka bosqichiga oʻtganda avtomatik SMS', 'Toʻlov muddati yaqinlashganda eslatma', '+998 kodi avtomatik qoʻshiladi', 'Yuborish holati kartochkada koʻrinadi'],
+    perms: ['SMS yuborish', 'Balansni koʻrish', 'Yuborish holatini tekshirish'],
+    status: st => [`Akkaunt: ${esc(st.email || '—')}`, `Yuboruvchi nomi: ${esc(st.sender || '4546')}`, 'Secret key — saqlangan'] },
+};
+const intSave = (key, patch) => {
+  const cur = intState(key) || { key };
+  db.integrations = [...db.integrations.filter(x => x.key !== key), { ...cur, ...patch, key, updatedAt: today(), by: me?.name || '' }];
+  save();
+};
+const intRemove = key => { db.integrations = db.integrations.filter(x => x.key !== key); save(); };
+const CHK = '<svg viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+const checkList = arr => `<ul class="imod-checks">${arr.map(x => `<li>${CHK}<span>${x}</span></li>`).join('')}</ul>`;
+// Kichik ichki forma (maxfiy maydonlar boʻsh qoldirilsa — eskisi saqlanadi)
+function intForm(d, st, onDone, submit = 'Ulash') {
+  const fs = d.fields.map(f => `<label class="${f.secret ? '' : ''}">${esc(f.label)}${f.secret && st?.[f.name] ? ` <small class="muted">(saqlangan •••• ${esc(String(st[f.name]).slice(-4))})</small>` : ''}
+    <input name="${f.name}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.ph || '')}" value="${f.secret ? '' : esc(st?.[f.name] || '')}" ${f.required && !(f.secret && st?.[f.name]) ? 'required' : ''} autocomplete="off"></label>`).join('');
+  return { html: `<form class="form imod-form" id="intF" style="grid-template-columns:1fr">${fs}<div class="hint">${d.help}</div><div><button class="btn primary">${submit}</button></div></form>`,
+    bind: root => { const f = $('#intF', root); f.onsubmit = e => { e.preventDefault(); const v = {}; for (const fd of d.fields) { v[fd.name] = f.elements[fd.name].value.trim(); if (fd.secret && !v[fd.name] && st?.[fd.name]) v[fd.name] = st[fd.name]; }
+      intSave(d.key, { ...v, enabled: true, connectedAt: st?.connectedAt || today() }); toast(`${d.name} ulandi`); onDone(); }; } };
+}
+function openIntegration(d) {
+  const m = openModal(`<button class="x" data-close>✕</button><h3>${d.name}</h3><div id="imod"></div>
+    <div class="actions"><button class="btn" data-close>Yopish</button></div>`, d.key === 'facebook' || d.key === 'instagram');
+  m.classList.add('imod-modal');
+  const box = $('#imod', m);
+  let tab = 'about';
+  const left = st => `<aside class="imod-left">${INT_LOGO[d.key].replace('int-logo', 'int-logo int-logo-lg')}
+      <div><b>${d.name}</b><small>Ishlab chiqaruvchi: ${esc(d.maker)}</small></div>
+      ${intBadge(st)}
+      ${INT_INFO[d.key] ? `<a class="btn sm" href="${INT_INFO[d.key].site}" target="_blank" rel="noopener">◎ Texnik yordam</a>` : ''}
+      ${st?.enabled ? '<button class="btn sm" data-off>Uzish</button>' : ''}</aside>`;
+  const draw = () => {
+    const st = intState(d.key);
+    rerenderBg();
+    if (d.key === 'telegram') {
+      box.innerHTML = `<div class="imod-hero">${INT_LOGO.telegram.replace('int-logo', 'int-logo int-logo-xl')}<small class="muted">${esc(d.desc)}</small></div>
+        ${st?.enabled ? `<div class="imod-conn">${CHK}<span>Bot ulangan: <b>${esc(st.botName || 'Telegram bot')}</b> · token •••• ${esc(String(st.botToken || '').slice(-4))}</span><button class="btn sm danger" data-off>Uzish</button></div>` : ''}
+        <p class="imod-text">Shaxsiy Telegram akkauntingizni ulang — mijozlar yozgan xabarlar Inboxʼda chiqadi, javobingiz shu akkauntdan ketadi.</p>
+        <div class="imod-btns"><button class="btn green" data-tg="qr">▦ QR kod bilan ulash</button><button class="btn" data-tg="phone">☏ Telefon raqam orqali</button><button class="btn ghost" data-tg="bot">Bot token orqali</button></div>
+        <div id="tgArea"></div>`;
+      $$('[data-tg]', box).forEach(b => b.onclick = () => {
+        const area = $('#tgArea', box);
+        if (b.dataset.tg === 'bot') { const f = intForm(d, st, draw, st?.enabled ? 'Saqlash' : 'Botni ulash'); area.innerHTML = f.html; f.bind(area); }
+        else area.innerHTML = `<div class="readonly-note" style="margin-top:14px">Shaxsiy akkauntni ${b.dataset.tg === 'qr' ? 'QR kod' : 'telefon raqam'} orqali ulash serverda doimiy Telegram sessiyasini talab qiladi — bu keyingi bosqichda yoqiladi. Hozir <b>Bot token orqali</b> ulashingiz mumkin.</div>`;
+      });
+    } else if (d.key === 'instagram') {
+      box.innerHTML = `<div class="imod-split">${left(st)}<section class="imod-right">
+        <h4>Akkauntingiz</h4><p class="muted">Instagram Facebook akkaunt orqali yoki token bilan ulanadi. Akkauntni almashtirish uchun “Chiqish”ni bosing.</p>
+        ${st?.enabled ? `<div class="imod-acc"><span class="imod-ava">${esc((st.username || 'I').replace('@', '').slice(0, 1).toUpperCase())}</span><b>${esc(st.username || 'Instagram akkaunt')}</b><button class="linkbtn danger" data-off>⎋ Chiqish</button></div>`
+          : `<button class="btn" data-fb-login>Facebook orqali kirish</button>`}
+        <div class="imod-box"><h4>Instagram API</h4><p class="muted">Instagram akkaunt toʻgʻridan-toʻgʻri ulanadi (Facebook sahifasiz). Direct va izohlar Inboxʼga tushadi, javob CRMʼdan ketadi.</p>
+          <button class="btn sm" data-tok>Token bilan ulash</button><div id="igForm"></div></div>
+        <h4>Instagram orqali lid olish vositalari</h4><p class="muted">Instagram xabarlari va izohlari Inboxʼga tushadi, javob CRMʼdan ketadi.</p>
+        <h5>Direct & Stories</h5><p class="muted">Mijozlar bilan chat orqali yozishing</p>
+        ${st?.enabled ? `<div class="imod-item">◎ <b>${esc(st.username || 'akkaunt')}</b> <button class="icon-del" data-off title="Uzish">🗑</button></div>` : ''}
+        <details class="imod-det" ${st?.greeting ? 'open' : ''}><summary>Salomlashish xabarlari</summary><textarea id="igGreet" rows="2" placeholder="Assalomu alaykum! Qaysi xonadon qiziqtiradi?">${esc(st?.greeting || '')}</textarea><button class="btn sm" id="igGreetSave">Saqlash</button></details>
+        <h5>Izohlar</h5><p class="muted">Instagram izohlaridan lid oling va CRMʼdan javob bering</p>
+        <label class="switch-row"><input type="checkbox" id="igCom" ${st?.comments ? 'checked' : ''} ${st?.enabled ? '' : 'disabled'}><span class="switch"></span><span>Izohlarni Inboxʼga olish</span></label>
+      </section></div>`;
+      const igFields = { ...d, fields: [{ name: 'username', label: 'Instagram username', ph: '@kompaniya', required: true }, ...d.fields] };
+      $('[data-tok]', box).onclick = () => { const f = intForm(igFields, st, draw, st?.enabled ? 'Saqlash' : 'Ulash'); $('#igForm', box).innerHTML = f.html; f.bind($('#igForm', box)); };
+      $('[data-fb-login]', box) && ($('[data-fb-login]', box).onclick = () => toast('Facebook orqali kirish Meta ilova tasdigʻidan keyin yoqiladi — hozir token bilan ulang'));
+      $('#igGreetSave', box).onclick = () => { intSave(d.key, { greeting: $('#igGreet', box).value.trim() }); toast('Salomlashish xabari saqlandi'); };
+      $('#igCom', box).onchange = e => { intSave(d.key, { comments: e.target.checked }); };
+    } else if (d.key === 'facebook') {
+      const forms = st?.forms || [];
+      box.innerHTML = `<div class="imod-split">${left(st)}<section class="imod-right">
+        <h4>Facebook orqali lid olish vositalari</h4><p class="muted">Facebook vositalari orqali lidlarni oling va ular bilan ishlashni osonlashtiring: formalar, reklama va boshqalar.</p>
+        ${st?.enabled ? `<div class="imod-acc"><span class="imod-ava">${esc((st.pageName || 'F').slice(0, 1).toUpperCase())}</span><b>${esc(st.pageName || 'Facebook sahifa')}</b><button class="linkbtn danger" data-off>⎋ Chiqish</button></div>`
+          : `<div id="fbForm"></div>`}
+        <div class="fb-tools">
+          <div class="fb-tool"><span class="fb-ic">💬</span><b>Messenger</b><small>Mijozlar bilan chat orqali yozishing</small>
+            <label class="switch-row" style="justify-content:center"><input type="checkbox" id="fbMsg" ${st?.messenger ? 'checked' : ''} ${st?.enabled ? '' : 'disabled'}><span class="switch"></span></label></div>
+          <div class="fb-tool"><span class="fb-ic">📄</span><b>Facebook forma</b><small>Lidlarni Facebook formasi orqali oling</small>
+            <button class="linkbtn" id="fbAddForm" ${st?.enabled ? '' : 'disabled'}>⊕ Forma qoʻshish</button>
+            ${forms.length ? `<div class="fb-forms"><div class="fb-forms-h"><span>${esc(st.pageName || '')}</span><span class="badge b-gray">${forms.length}</span></div>${forms.map((f, i) => `<div class="fb-form"><span>${esc(f.name || f.id)}</span><button class="icon-del" data-delform="${i}">🗑</button></div>`).join('')}</div>` : ''}</div>
+          <div class="fb-tool"><span class="fb-ic">📣</span><b>Facebook reklama</b><small>Reklama akkauntini ulang va kampaniyalarni kuzating</small>
+            ${st?.adAccount ? `<div class="fb-ad"><b>${esc(st.adAccount)}</b><button class="icon-del" id="fbAdDel" title="Uzish">⎋</button></div>` : `<button class="linkbtn" id="fbAdAdd" ${st?.enabled ? '' : 'disabled'}>⊕ Reklama akkauntini ulash</button>`}</div>
+          <div class="fb-tool"><span class="fb-ic">🗨</span><b>Izohlar</b><small>Facebook izohlaridan lid oling va CRMʼdan javob bering</small>
+            <label class="switch-row" style="justify-content:center"><input type="checkbox" id="fbCom" ${st?.comments ? 'checked' : ''} ${st?.enabled ? '' : 'disabled'}><span class="switch"></span></label></div>
+        </div></section></div>`;
+      if (!st?.enabled) { const fbF = { ...d, fields: [{ name: 'pageName', label: 'Sahifa nomi', ph: 'Kompaniya', required: true }, ...d.fields.filter(f => f.name !== 'formIds')] }; const f = intForm(fbF, st, draw, 'Sahifani ulash'); $('#fbForm', box).innerHTML = f.html; f.bind($('#fbForm', box)); }
+      $('#fbMsg', box).onchange = e => intSave(d.key, { messenger: e.target.checked });
+      $('#fbCom', box).onchange = e => intSave(d.key, { comments: e.target.checked });
+      $('#fbAddForm', box).onclick = () => formModalInline('Forma qoʻshish', [{ name: 'name', label: 'Forma nomi', required: true }, { name: 'id', label: 'Forma ID (Meta Lead Ads)', required: true }], v => { intSave(d.key, { forms: [...forms, v] }); draw(); });
+      $$('[data-delform]', box).forEach(b => b.onclick = () => { if (confirm('Forma oʻchirilsinmi?')) { intSave(d.key, { forms: forms.filter((_, i) => i !== +b.dataset.delform) }); draw(); } });
+      $('#fbAdAdd', box) && ($('#fbAdAdd', box).onclick = () => formModalInline('Reklama akkaunti', [{ name: 'adAccount', label: 'Reklama akkaunti nomi yoki ID (act_…)', required: true }], v => { intSave(d.key, { adAccount: v.adAccount }); draw(); }));
+      $('#fbAdDel', box) && ($('#fbAdDel', box).onclick = () => { intSave(d.key, { adAccount: '' }); draw(); });
+    } else {
+      const info = INT_INFO[d.key];
+      box.innerHTML = `<div class="imod-split">${left(st)}<section class="imod-right">
+        <div class="imod-tabs">${[['about', 'Tavsif'], ['connect', 'Ulash'], ['perms', 'Berilgan ruxsatlar']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
+        <div id="imTab"></div></section></div>`;
+      const tb = $('#imTab', box);
+      if (tab === 'about') tb.innerHTML = `<p class="imod-text">${info.about}</p>${checkList(info.features)}`;
+      else if (tab === 'perms') tb.innerHTML = checkList(info.perms);
+      else if (st?.enabled) { tb.innerHTML = `${checkList(info.status(st))}<p class="hint">Kalitlar faqat administratorga ochiq va bu yerda koʻrsatilmaydi.</p><button class="btn sm" id="imEdit">Sozlamalarni oʻzgartirish</button>`; $('#imEdit', tb).onclick = () => { const f = intForm(d, st, draw, 'Saqlash'); tb.innerHTML = f.html; f.bind(tb); }; }
+      else { const f = intForm(d, st, () => { tab = 'connect'; draw(); }); tb.innerHTML = f.html; f.bind(tb); }
+      $$('[data-tab]', box).forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+    }
+    $$('[data-off]', box).forEach(b => b.onclick = () => { if (!confirm(`${d.name} uzilsinmi? Saqlangan kalitlar oʻchiriladi.`)) return; intRemove(d.key); toast(`${d.name} uzildi`); draw(); });
+  };
+  const rerenderBg = () => { if (location.hash.startsWith('#/integrations')) { const keep = $('#modal').innerHTML; void keep; renderIntegrationsQuiet(); } };
+  draw();
+}
+// Orqadagi sahifadagi holat belgilarini modalni yopmasdan yangilash
+function renderIntegrationsQuiet() { const v = VIEW.innerHTML; try { renderIntegrations(); } catch { VIEW.innerHTML = v; } }
+// Modal ichida kichik forma (asosiy oynani yopmaydi)
+function formModalInline(title, fields, onOk) {
+  const vals = {};
+  for (const f of fields) { const v = prompt(`${title} — ${f.label}`); if (v === null) return; if (f.required && !v.trim()) return toast('Maydon boʻsh'); vals[f.name] = v.trim(); }
+  onOk(vals);
+}
 
 /* ================= ADMIN PANEL (platforma egasi) ================= */
 function credsModal(title, company, login, password) {
@@ -1727,7 +1905,7 @@ async function renderAdmin() {
     <div class="kpi"><div class="l">Mijozlar</div><div class="v">${tenants.length}</div><div class="s">kompaniya</div></div>
     <div class="kpi"><div class="l">Faol</div><div class="v" style="color:#16a34a">${tenants.filter(t => t.active).length}</div></div>
     <div class="kpi ${tenants.some(t => !t.active) ? 'warn' : ''}"><div class="l">Bloklangan</div><div class="v">${tenants.filter(t => !t.active).length}</div></div>
-    <div class="kpi"><div class="l">Foydalanuvchilar</div><div class="v">${totalUsers}</div><div class="s">barcha mijozlarda</div></div>
+    <div class="kpi"><div class="l">Xodimlar</div><div class="v">${totalUsers}</div><div class="s">barcha mijozlarda</div></div>
   </div>
   <div class="card" style="padding:0;overflow:auto">
     <div class="toolbar" style="padding:16px 16px 0"><h3 style="margin:0">Mijozlar (kompaniyalar)</h3><span class="sp"></span>
@@ -1845,7 +2023,7 @@ function showLogin(msg) {
   setTimeout(() => $('#lf input')?.focus(), 50);
 }
 function showSetup() {
-  const a = authCard(`<h2>Birinchi sozlash</h2><div class="muted">${setupNeedCode ? 'Platforma egasi (sizning) hisobingizni yarating. Keyin Admin panelda mijozlarga kirish ochasiz.' : 'Administrator (rahbar) hisobini yarating. Keyin xodimlarni “Foydalanuvchilar” boʻlimida qoʻshasiz.'}</div>
+  const a = authCard(`<h2>Birinchi sozlash</h2><div class="muted">${setupNeedCode ? 'Platforma egasi (sizning) hisobingizni yarating. Keyin Admin panelda mijozlarga kirish ochasiz.' : 'Administrator (rahbar) hisobini yarating. Keyin xodimlarni “Xodimlar” boʻlimida qoʻshasiz.'}</div>
     <form id="sf">${setupNeedCode ? '<label>Sozlash kodi — Vercel → brickly → Logs sahifasida “BRICKLY SETUP CODE:” dan keyingi 12 ta harf/raqam<input name="code" required autocomplete="off" placeholder="masalan: A1B2C3D4E5F6" maxlength="12" style="text-transform:uppercase;letter-spacing:.1em"></label>' : ''}
     <label>Login<input name="login" required pattern="[a-z0-9._\\-]{3,32}" placeholder="masalan: rahbar" autocomplete="username"></label>
     <label>Parol (kamida 8 belgi)<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
@@ -1870,6 +2048,7 @@ async function loadDb() {
     else if (!tenantInfo || tenantInfo.demo) seed();          // localhost yoki demo mijoz — namunaviy maʼlumot
     else db.managers = [];                                   // haqiqiy mijoz — boʻsh baza
     if (tenantInfo) db.company = { name: tenantInfo.name };
+    for (const k of SECTIONS) if (k !== 'meta') db[k] ||= [];   // seed() yangi boʻlimlarni bilmasa ham boʻsh roʻyxat boʻlsin
   }
   lastSaved = {};
   verMap = { ...(raw._ver || {}) };

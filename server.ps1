@@ -24,7 +24,7 @@ $mime = @{
 }
 
 # ---- Rollar: qaysi boʻlimni oʻqish / yozish mumkin ----
-$SECTIONS = @('meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans')
+$SECTIONS = @('meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans', 'integrations')
 $ROLES = @{
   admin    = @{ read = $SECTIONS; write = $SECTIONS }
   menejer  = @{ read = @('meta', 'projects', 'leads', 'deals', 'payments', 'plans'); write = @('projects', 'leads', 'deals', 'payments') }
