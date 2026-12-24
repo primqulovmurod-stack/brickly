@@ -409,7 +409,6 @@ function dashHeader(page = 'dashboard') {
     <div><h1>${sales ? 'Sotuv hisoboti' : 'Asosiy Dashboard'}</h1>
       <p class="muted">${sales ? `Lidlar, voronka, menejerlar va shartnomalar natijasi · ${fmtDM(from)} – ${fmtDM(to)}` : 'Kim keldi, qayerdan keldi, voronka va sotuvlar — hammasi bir joyda'}</p></div>
     <div class="dash-ctrl">
-      <div class="dseg">${PRESETS[page].map(([k, l]) => `<button data-days="${k}" class="${!dash.from && dash.p === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="dwrap"><button class="dbtn drange ${dash.from ? 'on' : ''}" id="drBtn">${SVG(ICO.cal, 15)} ${fmtDM(from)} – ${fmtDM(to)}</button>
         <div class="fpop dpop-r cal-pop" id="drPop"><div id="drCal" data-from="${from}" data-to="${to}"></div>
           ${dash.from ? '<button class="btn sm ghost cal-clear" id="drX" type="button">Tozalash</button>' : ''}</div></div>
