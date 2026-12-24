@@ -86,6 +86,30 @@ async function migrateStores() {
 }
 async function readJson(pathname, fallback, maxAgeMs = 0) { const b = await readBlob(pathname, maxAgeMs); if (!b) return fallback; try { return JSON.parse(b.text); } catch { return fallback; } }
 const secPath = (t, s) => `t/${t}/sections/${s}.json`;
+
+/* Eskiz.uz SMS API: email + secret → bearer token (~30 kun), xotirada keshlanadi; 401 bo'lsa yangisi olinib, so'rov bir marta qaytariladi */
+const ESKIZ = 'https://notify.eskiz.uz/api';
+const eskizTok = new Map();
+async function eskizLogin(ez) {
+  const fd = new FormData(); fd.set('email', ez.email); fd.set('password', ez.secret);
+  const r = await fetch(`${ESKIZ}/auth/login`, { method: 'POST', body: fd, signal: AbortSignal.timeout(15000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.data?.token) throw new Error('Eskiz: ' + (j.message || `login ${r.status}`));
+  eskizTok.set(ez.email + '|' + ez.secret, j.data.token);
+  return j.data.token;
+}
+async function eskizSend(ez, phone, message) {
+  const k = ez.email + '|' + ez.secret;
+  const go = async t => {
+    const fd = new FormData(); fd.set('mobile_phone', phone); fd.set('message', message); fd.set('from', ez.sender || '4546');
+    const r = await fetch(`${ESKIZ}/message/sms/send`, { method: 'POST', body: fd, headers: { Authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(15000) });
+    return { r, j: await r.json().catch(() => ({})) };
+  };
+  let { r, j } = await go(eskizTok.get(k) || await eskizLogin(ez));
+  if (r.status === 401) ({ r, j } = await go(await eskizLogin(ez)));
+  if (!r.ok || !j.id) { const m = j.message; throw new Error('Eskiz: ' + (typeof m === 'string' ? m : m ? JSON.stringify(m) : `send ${r.status}`)); }
+  return { id: String(j.id), status: j.status || 'waiting' };
+}
 // Foydalanuvchi/mijoz roʻyxati 5 soniya keshlanadi (bloklash boshqa nusxalarda 5 s ichida kuchga kiradi)
 const loadUsers = () => readJson('users.json', [], 5000);
 const saveUsers = u => writeBlob('users.json', JSON.stringify(u));
@@ -530,6 +554,26 @@ async function handle(req) {
       const c2 = ib2.convs.find(x => x.id === c.id);
       if (c2) { Object.assign(c2, { lastAt: msg.at, lastText: text, lastFrom: 'me', unread: 0 }); await writeBlob(inboxPath, JSON.stringify(ib2)); }
       return json({ message: msg });
+    } catch (e) { return err(502, e.message); }
+  }
+
+  // SMS (Ilm Town lib/server/eskiz.ts bo'yicha): kalitlar mijozning Integratsiyalar → SMS Eskiz.uz bo'limida.
+  // Lid kartasidagi tarix qatorini brauzer yozadi; bu yerda — faqat yuborish va jurnal.
+  if (path === '/api/sms/send' && m === 'POST') {
+    if (!ROLES[s.role].write.includes('leads')) return err(403, 'Ruxsat yoʻq');
+    const ints = await readJson(secPath(T, 'integrations'), []);
+    const ez = (Array.isArray(ints) ? ints : []).find(x => x.key === 'eskiz');
+    if (!ez?.email || !ez?.secret) return json({ error: 'SMS Eskiz.uz ulanmagan (Integratsiyalar boʻlimida ulang)', code: 'not_configured' }, 501);
+    const b = await body(req);
+    const d = String(b.phone || '').replace(/\D/g, ''), phone = d.length === 9 ? '998' + d : d;
+    const text = String(b.text || '').trim();
+    if (!/^998\d{9}$/.test(phone)) return err(400, 'Telefon raqami notoʻgʻri (Oʻzbekiston raqami kerak)');
+    if (!text) return err(400, 'Xabar matni boʻsh');
+    if (text.length > 900) return err(400, 'Xabar juda uzun');
+    try {
+      const r = await eskizSend(ez, phone, text);
+      await log(s, `SMS yubordi: +${phone}`);
+      return json(r);
     } catch (e) { return err(502, e.message); }
   }
 

@@ -1286,6 +1286,13 @@ function renderCRM() {
 const NOTE_CHIPS = ['Koʻtarmadi', 'Qayta qoʻngʻiroq qilinadi', 'Maʼlumot berildi'];
 const TASK_CHIPS = ['Qoʻngʻiroq qilish', 'Uchrashuv', 'Obyektni koʻrsatish', 'Shartnoma tayyorlash'];
 const lp = { tab: 'main', comp: 'note' };
+// SMS shablonlari: {ism}, {menejer}, {kompaniya} lid maʼlumotidan toʻldiriladi
+const SMS_TPL = [
+  ['Salomlashish', 'Assalomu alaykum, {ism}! {kompaniya}dan {menejer} bezovta qilmoqda. Sizga qulay vaqtda qoʻngʻiroq qilsak boʻladimi?'],
+  ['Qoʻngʻiroq qilolmadik', 'Assalomu alaykum, {ism}! Sizga qoʻngʻiroq qildik, lekin bogʻlana olmadik. Qulay vaqtda qayta qoʻngʻiroq qiling.'],
+  ['Uchrashuv', 'Hurmatli {ism}, uchrashuvga kutib qolamiz. Savollar boʻlsa — {menejer}.'],
+];
+const fillSms = (t, l) => t.replace(/\{ism\}/g, (l.name || '').split(' ')[0] || 'mijoz').replace(/\{menejer\}/g, l.manager || meName() || 'menejer').replace(/\{kompaniya\}/g, me?.tenant?.name || 'kompaniyamiz');
 function renderLead(params) {
   const l = db.leads.find(x => x.id === params.get('id'));
   if (!l) { location.hash = '#/crm'; return; }
@@ -1320,7 +1327,7 @@ function renderLead(params) {
       <div class="lp-tl" id="lTl"></div>
       <div class="lp-taskbar" id="lTasks"></div>
       ${canEdit ? `<div class="lp-comp">
-        <div class="lp-ctabs"><button data-ct="note">Zametka</button><button data-ct="task">Vazifa</button></div>
+        <div class="lp-ctabs"><button data-ct="note">Zametka</button><button data-ct="task">Vazifa</button><button data-ct="chat">Chat</button><button data-ct="sms">SMS</button></div>
         <div id="lComp"></div>
       </div>` : ''}
     </section>
@@ -1381,8 +1388,11 @@ function renderLead(params) {
 
   /* oʻrta: tarix (Ilm Town: tizim qatorlari, zametkalar, vazifa plitkalari) */
   const first = s => String(s || '').split(' ')[0];
+  // Ilm Town kabi: lidga bogʻlangan Telegram/Instagram yozishmasi ham shu tarixda koʻrinadi
+  const chat = { conv: null, msgs: [], loaded: false, busy: false };
+  const isoLocal = s => { const d = new Date(s); return isNaN(d) ? String(s || '') : `${ymd(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
   const paintTl = () => {
-    const items = [...l.events].sort((a, b) => a.at.localeCompare(b.at));
+    const items = [...l.events, ...chat.msgs.map(m => ({ t: 'msg', at: isoLocal(m.at), from: m.from, text: m.text, by: m.by }))].sort((a, b) => a.at.localeCompare(b.at));
     if (!items.some(e => e.t === 'create')) items.unshift({ t: 'create', at: (l.createdAt || today()) + 'T09:00', by: l.by || '' });
     const n = nowLocal();
     $('#lTl').innerHTML = items.map(e => {
@@ -1398,6 +1408,11 @@ function renderLead(params) {
       // Ilm Town kabi: har bir oʻzgarish izi — eski qiymat → yangi qiymat
       if (e.t === 'owner' || e.t === 'field') return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} ${esc(e.label || FIELD_LABEL[e.f] || 'Masʼul')}: <span class="fg2">${esc(fieldVal(e.f, e.from))}</span><span>→</span><span class="fg">${esc(fieldVal(e.f, e.to))}</span></div>`;
       if (e.t === 'sys') return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} ${esc(e.text)}</div>`;
+      if (e.t === 'msg') { const ch = chat.conv?.channel === 'instagram' ? 'ig' : 'tg';
+        return `<div class="tl-msg ${e.from === 'me' ? 'me' : ''}"><span class="tl-ch ${ch}">${SVG(ch === 'ig' ? '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/>' : '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>', 13)}</span>
+          <div class="tl-mb"><div class="tl-meta">${fmtDT(e.at)} · ${e.from === 'me' ? esc(e.by || 'Javob') : esc(l.name || chat.conv?.name || 'Mijoz')}</div><div class="tl-bub">${esc(e.text)}</div></div></div>`; }
+      if (e.t === 'sms') return `<div class="tl-msg me"><span class="tl-ch sms">SMS</span>
+          <div class="tl-mb"><div class="tl-meta">${fmtDT(e.at)} · SMS · ${esc(e.by || '')} → ${esc(e.phone || l.phone || '')}</div><div class="tl-bub">${esc(e.text)}</div></div></div>`;
       return `<div class="tl-note">${avatar(e.by || '?', 34)}<div class="tl-nb"><div class="tl-meta">${fmtDT(e.at)} · Zametka · ${esc(e.by || '')}</div><div class="tl-text">${esc(e.text)}</div></div></div>`;
     }).join('');
     $$('#lTl [data-done]').forEach(b => b.onclick = () => {
@@ -1418,7 +1433,20 @@ function renderLead(params) {
     if (!canEdit) return;
     $$('.lp-ctabs button').forEach(b => b.classList.toggle('on', b.dataset.ct === lp.comp));
     const box = $('#lComp');
-    if (lp.comp === 'note') {
+    if (lp.comp === 'chat') {
+      if (!chat.conv) {
+        box.innerHTML = `<div class="lp-cnote">${!chat.loaded ? 'Yozishmalar yuklanmoqda…' : 'Bu lid bilan Telegram yoki Instagram yozishmasi yoʻq. Mijoz yozsa, <a href="#/inbox">Inbox</a>da “Lid yaratish” orqali shu kartaga bogʻlanadi.'}</div>`;
+        return;
+      }
+      box.innerHTML = `<textarea id="cText" rows="1" placeholder="${chat.conv.channel === 'instagram' ? 'Instagram' : 'Telegram'}ga javob yozing…"></textarea>
+        <div class="lp-cfoot"><span class="lp-cto">${chat.conv.channel === 'instagram' ? 'Instagram' : 'Telegram'} · ${esc(chat.conv.name || '')}${chat.conv.handle ? ' · ' + esc(chat.conv.handle) : ''}</span>
+        <span class="ml-auto"></span><button class="itbtn primary" id="cSend" disabled>${SVG(ICO.send, 13)} Yuborish</button></div>`;
+    } else if (lp.comp === 'sms') {
+      const ok = normPhone(l.phone).length === 9;
+      box.innerHTML = `<textarea id="cText" rows="1" maxlength="900" placeholder="${ok ? 'SMS matni…' : 'Avval chap panelda telefon raqamini kiriting'}" ${ok ? '' : 'disabled'}></textarea>
+        <div class="lp-cfoot">${SMS_TPL.map(([k, t]) => `<button class="qchip" type="button" data-stpl="${esc(t)}">${k}</button>`).join('')}
+        <span class="ml-auto lp-cto" id="cCnt"></span><button class="itbtn primary" id="cSend" disabled>${SVG(ICO.send, 13)} SMS yuborish</button></div>`;
+    } else if (lp.comp === 'note') {
       box.innerHTML = `<textarea id="cText" rows="1" placeholder="Zametka yozing…"></textarea>
         <div class="lp-cfoot">${NOTE_CHIPS.map(c => `<button class="qchip" type="button" data-mark="${esc(c)}">${c}</button>`).join('')}
         <span class="ml-auto"></span><button class="itbtn primary" id="cSend" disabled>${SVG(ICO.msg, 13)} Yuborish</button></div>`;
@@ -1430,13 +1458,37 @@ function renderLead(params) {
         <span class="ml-auto"></span><button class="itbtn primary" id="cSend">${SVG(ICO.plus, 13)} Qoʻshish</button></div>`;
     }
     const txt = $('#cText'), send = $('#cSend');
-    const sync = () => { if (lp.comp === 'note') send.disabled = !txt.value.trim(); txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, 160) + 'px'; };
+    const sync = () => {
+      if (lp.comp !== 'task') send.disabled = !txt.value.trim() || chat.busy || txt.disabled;
+      if (lp.comp === 'sms') { const n = txt.value.length, lat = !/[^\x00-\x7F]/.test(txt.value); $('#cCnt').textContent = n ? `${n} belgi · ${Math.max(1, Math.ceil(n / (lat ? 153 : 67)))} SMS` : ''; }
+      txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, 160) + 'px';
+    };
     txt.oninput = sync;
+    $$('[data-stpl]', box).forEach(c => c.onclick = () => { txt.value = fillSms(c.dataset.stpl, l); sync(); txt.focus(); });
     // Ilm Town kabi: tezkor belgilar zametkani darhol yozadi, vazifa shablonlari matnni toʻldiradi
     $$('[data-mark]', box).forEach(c => c.onclick = () => { addEvent(l, 'note', c.dataset.mark); save(); paintTl(); paintTasks(); });
     $$('[data-tpl]', box).forEach(c => c.onclick = () => { txt.value = c.dataset.tpl; sync(); txt.focus(); });
-    const submit = () => {
+    const submit = async () => {
       const v = txt.value.trim();
+      if (lp.comp === 'chat' || lp.comp === 'sms') {
+        if (!v || chat.busy) return;
+        const label = send.innerHTML;
+        chat.busy = true; sync(); send.textContent = 'Yuborilmoqda…';
+        try {
+          if (lp.comp === 'chat') {
+            const r = await api('/api/telegram/send', { method: 'POST', body: JSON.stringify({ c: chat.conv.id, text: v }) });
+            chat.msgs.push(r.message);
+          } else {
+            await api('/api/sms/send', { method: 'POST', body: JSON.stringify({ phone: l.phone, text: v }) });
+            addEvent(l, 'sms', v, { phone: l.phone }); save();
+            toast('SMS yuborildi');
+          }
+          txt.value = '';
+        } catch (er) { toast((lp.comp === 'sms' ? 'SMS yuborilmadi: ' : 'Yuborilmadi: ') + (/404|Not Found|^Topilmadi$/i.test(er.message) ? 'bu amal faqat saytda (Vercel) ishlaydi' : er.message)); }
+        // xato boʻlsa matn qutida qoladi
+        finally { chat.busy = false; send.innerHTML = label; sync(); paintTl(); }
+        return;
+      }
       if (lp.comp === 'note') { if (!v) return; addEvent(l, 'note', v); }
       else { const text = v || 'Qayta aloqa', due = `${$('#cDate').value || today()}T${$('#cTime').value || '10:00'}`, at = nowLocal();
         l.tasks.push({ id: uid(), text, due, done: false, by: meName(), at }); addEvent(l, 'task', text, { due }); l.events.at(-1).at = at; }
@@ -1447,6 +1499,19 @@ function renderLead(params) {
   };
   $$('.lp-ctabs button').forEach(b => b.onclick = () => { lp.comp = b.dataset.ct; paintComp(); });
   paintTl(); paintTasks(); paintComp();
+  // lidga bogʻlangan suhbatni yuklash (Inbox); kartadan chiqib ketilgan boʻlsa chizilmaydi
+  (async () => {
+    try {
+      const r = await api('/api/inbox');
+      chat.conv = (r.convs || []).find(c => c.leadId === l.id) || null;
+      if (chat.conv) chat.msgs = (await api('/api/inbox/messages?c=' + encodeURIComponent(chat.conv.id))).messages || [];
+    } catch { }
+    chat.loaded = true;
+    if (!$('#lTl') || new URLSearchParams(location.hash.split('?')[1] || '').get('id') !== l.id) return;
+    // chatdan kelgan lid chat bilan ochiladi (Ilm Town kabi)
+    if (chat.conv && chat.msgs.length && lp.comp === 'note' && !l.events.some(e => e.t === 'note' && !e.legacy)) lp.comp = 'chat';
+    paintTl(); paintComp();
+  })();
 
   /* oʻng: vidjetlar */
   $('#lQuick').innerHTML = `<div class="lp-wh">Tezkor amallar</div>

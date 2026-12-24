@@ -1121,3 +1121,17 @@ html[data-theme="dark"] .cal-nav:hover:not(:disabled){background:#1f2430}
 .cal-d.edge span,.cal-d.edge:hover span{background:var(--brand)!important;color:#fff;box-shadow:0 4px 12px -4px rgba(234,88,12,.6)}
 .cal-hint{margin-top:10px;text-align:center;font-size:12px;color:var(--muted)}
 .cal-clear{margin-top:8px;width:100%;justify-content:center}
+
+/* Lid kartasi: chat va SMS (Ilm Town kabi) */
+.lpage .tl-msg{display:flex;gap:10px;align-items:flex-start}
+.lpage .tl-msg.me{flex-direction:row-reverse}
+.lpage .tl-ch{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#2aabee;margin-top:2px;font-size:9px;font-weight:700}
+.lpage .tl-ch.ig{background:linear-gradient(45deg,#f9a825,#e1306c,#833ab4)}
+.lpage .tl-ch.sms{background:#7c3aed}
+.lpage .tl-mb{max-width:72%;min-width:0}
+.lpage .tl-msg.me .tl-mb{text-align:right}
+.lpage .tl-bub{display:inline-block;text-align:left;margin-top:2px;padding:8px 13px;border-radius:16px;font-size:14px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;background:var(--it-control,var(--panel));border:1px solid var(--it-line,var(--line))}
+.lpage .tl-msg.me .tl-bub{background:var(--brand,#f97316);border-color:transparent;color:#fff}
+.lpage .lp-cnote{font-size:13px;color:var(--it-muted,var(--muted));padding:10px 2px;line-height:1.5}
+.lpage .lp-cnote a{color:var(--brand,#f97316);font-weight:600}
+.lpage .lp-cto{font-size:12px;color:var(--it-muted,var(--muted))}
