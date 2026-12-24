@@ -1,34 +1,27 @@
-// Brickly — Vercel serverless API (server.ps1 bilan bir xil API).
-// Maʼlumotlar Vercel Blob (private) da saqlanadi: sections/<boʻlim>.json, users.json, log.json
-// Internetda XAVFSIZ rejim: parol majburiy, birinchi admin faqat BRICKLY_SETUP_CODE bilan yaratiladi.
-import { get, put } from '@vercel/blob';
+// Brickly — Vercel serverless API, koʻp mijozli (multi-tenant) platforma.
+// Rollar: owner (platforma egasi — Admin panel), mijoz ichida: admin, menejer, kassir, omborchi.
+// Maʼlumotlar maxfiy Vercel Blob'da:
+//   users.json            — barcha foydalanuvchilar (login global noyob, tenant maydoni bilan)
+//   tenants.json          — mijoz kompaniyalar
+//   t/<tenant>/sections/<boʻlim>.json, t/<tenant>/log.json — mijozning oʻz maʼlumotlari
+//   log.json              — platforma jurnali (owner)
+import { get, put, del } from '@vercel/blob';
 import crypto from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import PLAN_AI from './plan-ai.json' with { type: 'json' };
 
 const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans'];
 const ROLES = {
+  owner: { read: [], write: [] },
   admin: { read: SECTIONS, write: SECTIONS },
   menejer: { read: ['meta', 'projects', 'leads', 'deals', 'payments', 'plans'], write: ['projects', 'leads', 'deals', 'payments'] },
   kassir: { read: ['meta', 'projects', 'deals', 'payments'], write: ['deals', 'payments'] },
   omborchi: { read: ['meta', 'projects', 'materials', 'moves', 'plans'], write: ['materials', 'moves'] },
 };
-// Maxfiy kalitlar: env'da boʻlsa — undan, boʻlmasa birinchi ishga tushishda avtomatik yaratilib
-// maxfiy Blob'da (config.json) saqlanadi. Hech kim ularni qoʻlda kiritishi shart emas.
-let SECRET = process.env.SESSION_SECRET || '';
-let SETUP_CODE = process.env.BRICKLY_SETUP_CODE || '';
+const TENANT_ROLES = ['admin', 'menejer', 'kassir', 'omborchi'];
 const SESSION_HOURS = 12;
-async function ensureConfig() {
-  if (SECRET.length >= 32 && SETUP_CODE) return;
-  let cfg = await readJson('config.json', null);
-  if (!cfg?.sessionSecret || !cfg?.setupCode) {
-    cfg = { sessionSecret: crypto.randomBytes(48).toString('base64url'), setupCode: crypto.randomBytes(6).toString('hex').toUpperCase() };
-    await writeBlob('config.json', JSON.stringify(cfg));
-  }
-  if (SECRET.length < 32) SECRET = cfg.sessionSecret;
-  if (!SETUP_CODE) SETUP_CODE = cfg.setupCode;
-}
 const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
+const MIN_PW = 8;
 
 /* ---------- Blob ---------- */
 async function readBlob(pathname) {
@@ -46,38 +39,59 @@ async function writeBlob(pathname, text) {
   return r.etag || String(Date.now());
 }
 async function readJson(pathname, fallback) { const b = await readBlob(pathname); if (!b) return fallback; try { return JSON.parse(b.text); } catch { return fallback; } }
-const secPath = s => `sections/${s}.json`;
+const secPath = (t, s) => `t/${t}/sections/${s}.json`;
 const loadUsers = () => readJson('users.json', []);
 const saveUsers = u => writeBlob('users.json', JSON.stringify(u));
-async function log(s, action) {
+const loadTenants = () => readJson('tenants.json', []);
+const saveTenants = t => writeBlob('tenants.json', JSON.stringify(t));
+const nowTashkent = () => new Date(Date.now() + 5 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
+async function log(s, action, tenant = s?.tenant) {
   try {
-    const arr = await readJson('log.json', []);
-    const t = new Date(Date.now() + 5 * 3600e3).toISOString().replace('T', ' ').slice(0, 19); // Toshkent vaqti
-    arr.push(`${t}\t${s ? s.login : '-'}\t${s ? s.role : '-'}\t${action}`);
-    await writeBlob('log.json', JSON.stringify(arr.slice(-500)));
+    const path = tenant ? `t/${tenant}/log.json` : 'log.json';
+    const arr = await readJson(path, []);
+    arr.push(`${nowTashkent()}\t${s ? s.login : '-'}\t${s ? s.role : '-'}\t${action}`);
+    await writeBlob(path, JSON.stringify(arr.slice(-500)));
   } catch { /* jurnal xatosi asosiy amalni toʻxtatmaydi */ }
 }
 
-/* ---------- Parol va sessiya (HMAC imzoli cookie) ---------- */
+/* ---------- Maxfiy kalitlar (avtomatik, Blob'da) ---------- */
+let SECRET = process.env.SESSION_SECRET || '';
+let SETUP_CODE = process.env.BRICKLY_SETUP_CODE || '';
+async function ensureConfig() {
+  if (SECRET.length >= 32 && SETUP_CODE) return;
+  let cfg = await readJson('config.json', null);
+  if (!cfg?.sessionSecret || !cfg?.setupCode) {
+    cfg = { sessionSecret: crypto.randomBytes(48).toString('base64url'), setupCode: crypto.randomBytes(6).toString('hex').toUpperCase() };
+    await writeBlob('config.json', JSON.stringify(cfg));
+  }
+  if (SECRET.length < 32) SECRET = cfg.sessionSecret;
+  if (!SETUP_CODE) SETUP_CODE = cfg.setupCode;
+}
+
+/* ---------- Parol va sessiya ---------- */
 const hashPw = (pw, salt) => crypto.pbkdf2Sync(String(pw), Buffer.from(salt, 'base64'), 100000, 32, 'sha256').toString('base64');
 const newSalt = () => crypto.randomBytes(16).toString('base64');
+const setPw = (u, pw) => { u.salt = newSalt(); u.hash = hashPw(pw, u.salt); };
 const sign = data => crypto.createHmac('sha256', SECRET).update(data).digest('base64url');
 const eq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 function makeCookie(u) {
-  const payload = Buffer.from(JSON.stringify({ login: u.login, name: u.name, role: u.role, exp: Date.now() + SESSION_HOURS * 3600e3 })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ login: u.login, role: u.role, tenant: u.tenant || null, exp: Date.now() + SESSION_HOURS * 3600e3 })).toString('base64url');
   return `bsid=${payload}.${sign(payload)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}`;
 }
-async function getSession(req) {
+const CLEAR_COOKIE = 'bsid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
+async function getSession(req, users, tenants) {
   const m = /(?:^|;\s*)bsid=([^;]+)/.exec(req.headers.get('cookie') || '');
   if (!m) return null;
   const [payload, sig] = m[1].split('.');
   if (!payload || !sig || !eq(sign(payload), sig)) return null;
   let s; try { s = JSON.parse(Buffer.from(payload, 'base64url').toString()); } catch { return null; }
   if (!(s.exp > Date.now()) || !ROLES[s.role]) return null;
-  // foydalanuvchi oʻchirilgan/bloklangan/roli oʻzgargan boʻlsa sessiya bekor
-  const u = (await loadUsers()).find(x => x.login === s.login);
-  if (!u || !u.active || u.role !== s.role) return null;
-  return s;
+  // foydalanuvchi yoki mijoz oʻchirilgan / bloklangan / roli oʻzgargan boʻlsa sessiya bekor
+  const u = users.find(x => x.login === s.login);
+  if (!u || !u.active || u.role !== s.role || (u.tenant || null) !== (s.tenant || null)) return null;
+  let tenant = null;
+  if (u.tenant) { tenant = tenants.find(t => t.id === u.tenant); if (!tenant || !tenant.active) return null; }
+  return { login: u.login, name: u.name, role: u.role, tenant: u.tenant || null, tenantInfo: tenant };
 }
 
 /* ---------- Javoblar ---------- */
@@ -86,15 +100,20 @@ const json = (obj, status = 200, headers = {}) => new Response(typeof obj === 's
 });
 const err = (status, msg) => json({ error: msg }, status);
 const publicUser = u => ({ login: u.login, name: u.name, role: u.role, active: !!u.active });
-// Profil (ism, familiya, rasm) — profiles.json: { login: { first, last, name, photo } }
+// Profil (ism, familiya, rasm) — profiles.json: { login: { first, last, name, photo } } (login global noyob)
 const loadProfiles = () => readJson('profiles.json', {});
-async function meJson(s) {
-  const [users, profs] = await Promise.all([loadUsers(), loadProfiles()]);
-  const staff = users.filter(u => u.active).map(u => ({ name: u.name, role: u.role }));
+async function meJson(s, users) {
+  const profs = await loadProfiles();
   const p = profs[s.login] || {};
-  return { user: { login: s.login, name: p.name || s.name, role: s.role, first: p.first || '', last: p.last || '', photo: p.photo || '' }, perms: ROLES[s.role], staff };
+  const staff = s.tenant ? users.filter(u => u.tenant === s.tenant && u.active).map(u => ({ name: u.name, role: u.role })) : [];
+  const t = s.tenantInfo;
+  return {
+    user: { login: s.login, name: p.name || s.name, role: s.role, first: p.first || '', last: p.last || '', photo: p.photo || '' },
+    perms: ROLES[s.role], staff, tenant: t ? { id: t.id, name: t.name, demo: !!t.demo } : null,
+  };
 }
 async function body(req) { try { return await req.json(); } catch { return {}; } }
+const slow = ms => new Promise(r => setTimeout(r, ms));
 
 // Admin boʻlmagan rol obyekt tuzilmasi, narx va "sotuvda emas" holatini oʻzgartira olmaydi
 function projSig(arr) {
@@ -116,52 +135,174 @@ async function handle(req) {
   const url = new URL(req.url);
   const path = '/api/' + (url.searchParams.get('__p') ?? url.pathname.replace(/^\/api\/?/, ''));
   const m = req.method;
+  const [users, tenants] = await Promise.all([loadUsers(), loadTenants()]);
 
   if (path === '/api/me' && m === 'GET') {
-    const s = await getSession(req);
-    if (s) return json(await meJson(s));
-    const users = await loadUsers();
-    if (users.length) return json({ user: null });
-    // Admin hali yoʻq: sozlash kodi faqat Vercel → Logs da koʻrinadi (saytda emas)
+    const s = await getSession(req, users, tenants);
+    if (s) return json(await meJson(s, users));
+    if (users.some(u => u.role === 'owner')) return json({ user: null });
+    // Platforma egasi hali yoʻq: sozlash kodi faqat Vercel → Logs da koʻrinadi
     console.log(`BRICKLY SETUP CODE: ${SETUP_CODE}`);
     return json({ setup: true, needCode: true });
   }
 
   if (path === '/api/setup' && m === 'POST') {
-    const users = await loadUsers();
-    if (users.length) return err(403, 'Administrator allaqachon yaratilgan');
+    if (users.some(u => u.role === 'owner')) return err(403, 'Platforma egasi allaqachon yaratilgan');
     const b = await body(req);
-    if (!SETUP_CODE || !eq(String(b.code || ''), SETUP_CODE)) { await log(null, 'setup: notoʻgʻri kod'); await new Promise(r => setTimeout(r, 800)); return err(403, 'Sozlash kodi notoʻgʻri'); }
-    const login = String(b.login || '').toLowerCase();
-    if (!LOGIN_RE.test(login) || String(b.password || '').length < 8) return err(400, 'Login 3–32 belgi (a-z, 0-9, . _ -), parol kamida 8 belgi');
-    const salt = newSalt();
-    const u = { login, name: String(b.name || '').trim() || login, role: 'admin', active: true, salt, hash: hashPw(b.password, salt) };
-    await saveUsers([u]); await log(u, 'setup: administrator yaratildi');
-    return json(await meJson(u), 200, { 'Set-Cookie': makeCookie(u) });
+    if (!eq(String(b.code || '').trim().toUpperCase(), SETUP_CODE)) { await log(null, 'setup: notoʻgʻri kod', null); await slow(800); return err(403, 'Sozlash kodi notoʻgʻri. U Vercel → Logs da “BRICKLY SETUP CODE:” dan keyin turadi (12 ta harf/raqam).'); }
+    const login = String(b.login || '').trim().toLowerCase();
+    if (!LOGIN_RE.test(login) || String(b.password || '').length < MIN_PW) return err(400, `Login 3–32 belgi (a-z, 0-9, . _ -), parol kamida ${MIN_PW} belgi`);
+    if (users.some(u => u.login === login)) return err(400, 'Bu login band');
+    const u = { login, name: String(b.name || '').trim() || login, role: 'owner', tenant: null, active: true, createdAt: nowTashkent() };
+    setPw(u, b.password);
+    await saveUsers([...users, u]); await log(u, 'setup: platforma egasi yaratildi', null);
+    return json(await meJson({ ...u, tenantInfo: null }, users), 200, { 'Set-Cookie': makeCookie(u) });
   }
 
   if (path === '/api/login' && m === 'POST') {
     const b = await body(req);
     const key = String(b.login || '').trim().toLowerCase();
-    const u = (await loadUsers()).find(x => x.login === key);
-    if (u && u.active && eq(hashPw(b.password || '', u.salt), u.hash)) {
-      await log(u, 'login');
-      return json(await meJson(u), 200, { 'Set-Cookie': makeCookie(u) });
+    const u = users.find(x => x.login === key);
+    if (u && eq(hashPw(b.password || '', u.salt), u.hash)) {
+      if (!u.active) { await slow(400); return err(403, 'Hisobingiz bloklangan. Administratorga murojaat qiling.'); }
+      const t = u.tenant ? tenants.find(x => x.id === u.tenant) : null;
+      if (u.tenant && (!t || !t.active)) { await slow(400); return err(403, 'Kompaniyangiz hisobi faol emas. Brickly bilan bogʻlaning.'); }
+      await log(u, 'login', u.tenant);
+      return json(await meJson({ ...u, tenantInfo: t }, users), 200, { 'Set-Cookie': makeCookie(u) });
     }
-    await log(null, `login xato: ${key.slice(0, 40)}`);
-    await new Promise(r => setTimeout(r, 700)); // parol tanlashni sekinlashtirish
+    await log(null, `login xato: ${key.slice(0, 40)}`, null);
+    await slow(700);
     return err(401, 'Login yoki parol notoʻgʻri');
   }
 
-  const s = await getSession(req);
-  if (!s) return err(401, 'Avval tizimga kiring');
+  const s = await getSession(req, users, tenants);
+  if (!s) return json({ error: 'Avval tizimga kiring' }, 401, { 'Set-Cookie': CLEAR_COOKIE });
 
   if (path === '/api/logout' && m === 'POST') {
     await log(s, 'logout');
-    return json({ ok: true }, 200, { 'Set-Cookie': 'bsid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
+    return json({ ok: true }, 200, { 'Set-Cookie': CLEAR_COOKIE });
   }
 
-  // Fayl yuklash (3D mebel .glb, rasmlar) — maxfiy Blob, faqat tizimdagilar oʻqiydi
+  if (path === '/api/password' && m === 'POST') {
+    const b = await body(req);
+    const u = users.find(x => x.login === s.login);
+    if (!u || !eq(hashPw(b.old || '', u.salt), u.hash)) return err(400, 'Joriy parol notoʻgʻri');
+    if (String(b.new || '').length < MIN_PW) return err(400, `Yangi parol kamida ${MIN_PW} belgi`);
+    setPw(u, b.new); await saveUsers(users); await log(s, 'parolni oʻzgartirdi');
+    return json({ ok: true });
+  }
+
+  if (path === '/api/profile' && m === 'POST') {
+    const b = await body(req);
+    const first = String(b.first || '').trim(), last = String(b.last || '').trim(), photo = String(b.photo || '');
+    if (!first || first.length > 40 || last.length > 40) return err(400, 'Ism 1–40 belgi, familiya 40 belgigacha');
+    if (photo && (photo.length > 150000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) return err(400, 'Rasm notoʻgʻri yoki juda katta');
+    const name = `${first} ${last}`.trim();
+    const profs = await loadProfiles();
+    profs[s.login] = { first, last, name, photo };
+    await writeBlob('profiles.json', JSON.stringify(profs));
+    const u = users.find(x => x.login === s.login);
+    if (u && u.name !== name) { u.name = name; await saveUsers(users); }
+    await log(s, 'profilni yangiladi');
+    return json(await meJson({ ...s, name }, users));
+  }
+
+  /* ===== Platforma egasi: Admin panel ===== */
+  if (path.startsWith('/api/owner/')) {
+    if (s.role !== 'owner') return err(403, 'Faqat platforma egasi');
+    const sub = path.slice(11);
+
+    if (sub === 'tenants' && m === 'GET') {
+      return json(tenants.filter(t => !t.deleted).map(t => {
+        const tu = users.filter(u => u.tenant === t.id);
+        const adm = tu.find(u => u.role === 'admin');
+        return { id: t.id, name: t.name, active: !!t.active, demo: !!t.demo, createdAt: t.createdAt, note: t.note || '', adminLogin: adm?.login || '', adminName: adm?.name || '', users: tu.length, activeUsers: tu.filter(u => u.active).length };
+      }));
+    }
+    if (sub === 'tenants' && m === 'POST') {
+      const b = await body(req);
+      const name = String(b.name || '').trim().slice(0, 80);
+      const login = String(b.adminLogin || '').trim().toLowerCase();
+      if (!name) return err(400, 'Kompaniya nomini kiriting');
+      if (!LOGIN_RE.test(login)) return err(400, 'Admin login 3–32 belgi: a-z, 0-9, . _ -');
+      if (users.some(u => u.login === login)) return err(400, `“${login}” login band — boshqasini tanlang`);
+      if (String(b.password || '').length < MIN_PW) return err(400, `Parol kamida ${MIN_PW} belgi`);
+      const t = { id: crypto.randomBytes(6).toString('hex'), name, active: true, demo: !!b.demo, createdAt: nowTashkent(), note: String(b.note || '').slice(0, 200) };
+      const u = { login, name: String(b.adminName || '').trim() || name, role: 'admin', tenant: t.id, active: true, createdAt: nowTashkent() };
+      setPw(u, b.password);
+      await saveTenants([...tenants, t]); await saveUsers([...users, u]);
+      await log(s, `mijoz yaratildi: ${name} (admin: ${login})`, null);
+      return json({ ok: true, id: t.id });
+    }
+    if (sub === 'tenants/update' && m === 'POST') {
+      const b = await body(req);
+      const t = tenants.find(x => x.id === b.id && !x.deleted); if (!t) return err(404, 'Mijoz topilmadi');
+      if (typeof b.active === 'boolean') t.active = b.active;
+      if (typeof b.name === 'string' && b.name.trim()) t.name = b.name.trim().slice(0, 80);
+      if (typeof b.note === 'string') t.note = b.note.slice(0, 200);
+      await saveTenants(tenants);
+      await log(s, `mijoz yangilandi: ${t.name}${typeof b.active === 'boolean' ? (b.active ? ' — faollashtirildi' : ' — bloklandi') : ''}`, null);
+      return json({ ok: true });
+    }
+    if (sub === 'tenants/password' && m === 'POST') {
+      const b = await body(req);
+      const t = tenants.find(x => x.id === b.id && !x.deleted); if (!t) return err(404, 'Mijoz topilmadi');
+      const u = users.find(x => x.tenant === t.id && (b.login ? x.login === b.login : x.role === 'admin'));
+      if (!u) return err(404, 'Foydalanuvchi topilmadi');
+      if (String(b.password || '').length < MIN_PW) return err(400, `Parol kamida ${MIN_PW} belgi`);
+      setPw(u, b.password); u.active = true; await saveUsers(users);
+      await log(s, `parol tiklandi: ${t.name} / ${u.login}`, null);
+      return json({ ok: true, login: u.login });
+    }
+    if (sub === 'tenants' && m === 'DELETE') {
+      const id = url.searchParams.get('id');
+      const t = tenants.find(x => x.id === id && !x.deleted); if (!t) return err(404, 'Mijoz topilmadi');
+      t.deleted = true; t.active = false;
+      await saveTenants(tenants); await saveUsers(users.filter(u => u.tenant !== id));
+      try { await del([...SECTIONS.map(sec => secPath(id, sec)), `t/${id}/log.json`]); } catch { /* fayllar boʻlmasa ham davom etamiz */ }
+      await log(s, `mijoz oʻchirildi: ${t.name}`, null);
+      return json({ ok: true });
+    }
+    if (sub === 'log' && m === 'GET') return json((await readJson('log.json', [])).slice(-300).reverse());
+    return err(404, 'Topilmadi');
+  }
+
+  /* ===== Mijoz ichidagi API ===== */
+  if (!s.tenant) return err(403, 'Bu boʻlim mijoz hisoblari uchun');
+  const T = s.tenant;
+
+  if ((path === '/api/db' || path === '/api/ver') && m === 'GET') {
+    const secs = ROLES[s.role].read;
+    const blobs = await Promise.all(secs.map(sec => readBlob(secPath(T, sec))));
+    const ver = Object.fromEntries(secs.map((sec, i) => [sec, blobs[i]?.etag || '0']));
+    if (path === '/api/ver') return json(ver);
+    return json(`{${secs.map((sec, i) => `"${sec}":${blobs[i]?.text || 'null'}`).join(',')},"_ver":${JSON.stringify(ver)}}`);
+  }
+
+  if (path.startsWith('/api/db/') && m === 'POST') {
+    const sec = path.slice(8);
+    if (!SECTIONS.includes(sec)) return err(404, 'Nomaʼlum boʻlim');
+    if (!ROLES[s.role].write.includes(sec)) { await log(s, `RAD ETILDI: ${sec} ga yozish`); return err(403, 'Bu boʻlimni oʻzgartirishga ruxsatingiz yoʻq'); }
+    const text = await req.text();
+    if (text.length > 4_000_000) return err(413, 'Maʼlumot juda katta');
+    let data; try { data = JSON.parse(text); } catch { return err(400, 'JSON kutilgan'); }
+    if (typeof data !== 'object' || data === null) return err(400, 'JSON kutilgan');
+    const cur = await readBlob(secPath(T, sec));
+    const base = req.headers.get('x-base-ver');
+    const curVer = cur?.etag || '0';
+    if (base && base !== curVer) { await log(s, `TOʻQNASHUV: ${sec}`); return json({ error: 'Maʼlumotni boshqa xodim oʻzgartirdi', ver: curVer }, 409); }
+    if (sec === 'projects' && s.role !== 'admin' && cur) {
+      let old = []; try { old = JSON.parse(cur.text); } catch { }
+      if (projSig(old) !== projSig(data)) { await log(s, 'RAD ETILDI: obyekt tuzilmasi/narxini oʻzgartirish'); return err(403, 'Narx va obyekt tuzilmasini faqat administrator oʻzgartiradi'); }
+    }
+    const ver = await writeBlob(secPath(T, sec), text);
+    await log(s, `saqladi: ${sec}`);
+    return json({ ok: true, ver });
+  }
+
+  if (path === '/api/legacy' && m === 'GET') return json('null');
+
+  // Fayl yuklash (3D mebel .glb, rasmlar) — maxfiy Blob, mijozning oʻz papkasida, faqat oʻz xodimlari oʻqiydi
   if (path === '/api/upload' && m === 'POST') {
     if (!ROLES[s.role].write.includes('plans')) return err(403, 'Ruxsat yoʻq');
     const ext = (String(url.searchParams.get('name') || '').toLowerCase().match(/\.(png|jpe?g|webp|glb)$/) || [])[1];
@@ -170,14 +311,14 @@ async function handle(req) {
     if (!buf.length) return err(400, 'Fayl boʻsh');
     if (buf.length > 4.4e6) return err(413, 'Fayl 4.4 MB dan katta — modelni siqing (meshopt/Draco)');
     const file = crypto.randomBytes(8).toString('hex') + '.' + ext;
-    await put('uploads/' + file, buf, { access: 'private', addRandomSuffix: false, contentType: ext === 'glb' ? 'model/gltf-binary' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
+    await put(`t/${T}/uploads/${file}`, buf, { access: 'private', addRandomSuffix: false, contentType: ext === 'glb' ? 'model/gltf-binary' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
     await log(s, `fayl yukladi: ${file}`);
     return json({ url: '/api/file?f=' + file });
   }
   if (path === '/api/file' && m === 'GET') {
     const f = String(url.searchParams.get('f') || '');
     if (!/^[a-f0-9]{16}\.(png|jpe?g|webp|glb)$/.test(f)) return err(404, 'Topilmadi');
-    const r = await get('uploads/' + f, { access: 'private' }).catch(() => null);
+    const r = await get(`t/${T}/uploads/${f}`, { access: 'private' }).catch(() => null);
     if (!r || r.statusCode !== 200) return err(404, 'Topilmadi');
     return new Response(r.stream, { headers: { 'Content-Type': r.blob.contentType || 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable' } });
   }
@@ -216,85 +357,32 @@ async function handle(req) {
     }
   }
 
-  if ((path === '/api/db' || path === '/api/ver') && m === 'GET') {
-    const secs = ROLES[s.role].read;
-    const blobs = await Promise.all(secs.map(sec => readBlob(secPath(sec))));
-    const ver = Object.fromEntries(secs.map((sec, i) => [sec, blobs[i]?.etag || '0']));
-    if (path === '/api/ver') return json(ver);
-    return json(`{${secs.map((sec, i) => `"${sec}":${blobs[i]?.text || 'null'}`).join(',')},"_ver":${JSON.stringify(ver)}}`);
-  }
-
-  if (path.startsWith('/api/db/') && m === 'POST') {
-    const sec = path.slice(8);
-    if (!SECTIONS.includes(sec)) return err(404, 'Nomaʼlum boʻlim');
-    if (!ROLES[s.role].write.includes(sec)) { await log(s, `RAD ETILDI: ${sec} ga yozish`); return err(403, 'Bu boʻlimni oʻzgartirishga ruxsatingiz yoʻq'); }
-    const text = await req.text();
-    if (text.length > 4_000_000) return err(413, 'Maʼlumot juda katta');
-    let data; try { data = JSON.parse(text); } catch { return err(400, 'JSON kutilgan'); }
-    if (typeof data !== 'object' || data === null) return err(400, 'JSON kutilgan');
-    const cur = await readBlob(secPath(sec));
-    const base = req.headers.get('x-base-ver');
-    const curVer = cur?.etag || '0';
-    if (base && base !== curVer) { await log(s, `TOʻQNASHUV: ${sec}`); return json({ error: 'Maʼlumotni boshqa xodim oʻzgartirdi', ver: curVer }, 409); }
-    if (sec === 'projects' && s.role !== 'admin' && cur) {
-      let old = []; try { old = JSON.parse(cur.text); } catch { }
-      if (projSig(old) !== projSig(data)) { await log(s, 'RAD ETILDI: obyekt tuzilmasi/narxini oʻzgartirish'); return err(403, 'Narx va obyekt tuzilmasini faqat administrator oʻzgartiradi'); }
-    }
-    const ver = await writeBlob(secPath(sec), text);
-    await log(s, `saqladi: ${sec}`);
-    return json({ ok: true, ver });
-  }
-
-  if (path === '/api/legacy' && m === 'GET') return json('null');
-
-  if (path === '/api/password' && m === 'POST') {
-    const b = await body(req); const users = await loadUsers();
-    const u = users.find(x => x.login === s.login);
-    if (!u || !eq(hashPw(b.old || '', u.salt), u.hash)) return err(400, 'Joriy parol notoʻgʻri');
-    if (String(b.new || '').length < 8) return err(400, 'Yangi parol kamida 8 belgi');
-    u.salt = newSalt(); u.hash = hashPw(b.new, u.salt); await saveUsers(users); await log(s, 'parolni oʻzgartirdi');
-    return json({ ok: true });
-  }
-
-  if (path === '/api/profile' && m === 'POST') {
-    const b = await body(req);
-    const first = String(b.first || '').trim(), last = String(b.last || '').trim(), photo = String(b.photo || '');
-    if (!first || first.length > 40 || last.length > 40) return err(400, 'Ism 1–40 belgi, familiya 40 belgigacha');
-    if (photo && (photo.length > 150000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) return err(400, 'Rasm notoʻgʻri yoki juda katta');
-    const name = `${first} ${last}`.trim();
-    const profs = await loadProfiles();
-    profs[s.login] = { first, last, name, photo };
-    await writeBlob('profiles.json', JSON.stringify(profs));
-    const users = await loadUsers(); const u = users.find(x => x.login === s.login);
-    if (u && u.name !== name) { u.name = name; await saveUsers(users); }
-    await log(s, 'profilni yangiladi');
-    return json(await meJson(s));
-  }
-
   if (path === '/api/users' || path === '/api/log') {
     if (s.role !== 'admin') return err(403, 'Faqat administrator');
-    if (path === '/api/log') return json((await readJson('log.json', [])).slice(-300).reverse());
-    const users = await loadUsers();
-    if (m === 'GET') return json(users.map(publicUser));
+    if (path === '/api/log') return json((await readJson(`t/${T}/log.json`, [])).slice(-300).reverse());
+    const mine = users.filter(u => u.tenant === T);
+    if (m === 'GET') return json(mine.map(publicUser));
     if (m === 'POST') {
-      const b = await body(req); const login = String(b.login || '').toLowerCase();
+      const b = await body(req); const login = String(b.login || '').trim().toLowerCase();
       let u = users.find(x => x.login === login);
-      const adminsLeft = users.filter(x => x.role === 'admin' && x.active && x.login !== login).length;
+      if (u && u.tenant !== T) return err(400, `“${login}” login band — boshqasini tanlang`);
+      const adminsLeft = mine.filter(x => x.role === 'admin' && x.active && x.login !== login).length;
       if (!LOGIN_RE.test(login)) return err(400, 'Login 3–32 belgi: a-z, 0-9, . _ -');
-      if (!ROLES[b.role]) return err(400, 'Notoʻgʻri rol');
-      if (!u && String(b.password || '').length < 8) return err(400, 'Yangi foydalanuvchi uchun parol kamida 8 belgi');
-      if (b.password && String(b.password).length < 8) return err(400, 'Parol kamida 8 belgi');
+      if (!TENANT_ROLES.includes(b.role)) return err(400, 'Notoʻgʻri rol');
+      if (!u && String(b.password || '').length < MIN_PW) return err(400, `Yangi foydalanuvchi uchun parol kamida ${MIN_PW} belgi`);
+      if (b.password && String(b.password).length < MIN_PW) return err(400, `Parol kamida ${MIN_PW} belgi`);
       if (u && u.role === 'admin' && (b.role !== 'admin' || !b.active) && adminsLeft === 0) return err(400, 'Oxirgi faol administratorni oʻzgartirib boʻlmaydi');
       const act = u ? 'tahrirladi' : 'yaratdi';
-      if (!u) { u = { login }; users.push(u); }
+      if (!u) { u = { login, tenant: T, createdAt: nowTashkent() }; users.push(u); }
       u.name = String(b.name || '').trim() || login; u.role = b.role; u.active = !!b.active;
-      if (b.password) { u.salt = newSalt(); u.hash = hashPw(b.password, u.salt); }
+      if (b.password) setPw(u, b.password);
       await saveUsers(users); await log(s, `foydalanuvchi ${act}: ${login} (${u.role})`);
       return json(publicUser(u));
     }
     if (m === 'DELETE') {
       const login = String(url.searchParams.get('login') || '').toLowerCase();
       if (login === s.login) return err(400, 'Oʻzingizni oʻchira olmaysiz');
+      if (!mine.some(u => u.login === login)) return err(404, 'Foydalanuvchi topilmadi');
       await saveUsers(users.filter(x => x.login !== login)); await log(s, `foydalanuvchi oʻchirildi: ${login}`);
       return json({ ok: true });
     }

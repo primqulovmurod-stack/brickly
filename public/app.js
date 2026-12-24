@@ -51,14 +51,21 @@ function setSave(txt, err) { const s = $('#saveState'); s.textContent = txt; s.c
 
 /* ---------- auth / rollar ---------- */
 const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans'];
-const ROLE_NAMES = { admin: 'Administrator (rahbar)', menejer: 'Sotuv menejeri', kassir: 'Kassir', omborchi: 'Omborchi' };
+const ROLE_NAMES = { owner: 'Platforma egasi', admin: 'Administrator (rahbar)', menejer: 'Sotuv menejeri', kassir: 'Kassir', omborchi: 'Omborchi' };
 const ROLE_CAN = {
+  owner: [],
   admin: ['*'],
   menejer: ['sell', 'book', 'leads', 'pay'],
   kassir: ['pay'],
   omborchi: ['warehouse'],
 };
-let me = null, perms = { read: [], write: [] }, staff = [];
+let me = null, perms = { read: [], write: [] }, staff = [], tenantInfo = null;
+// Xavfsiz tasodifiy parol (chalkash belgilarsiz: 0/O, 1/l/I yoʻq)
+function genPw(n = 12) {
+  const abc = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const a = new Uint32Array(n); crypto.getRandomValues(a);
+  return [...a].map(x => abc[x % abc.length]).join('');
+}
 const can = a => !!me && (ROLE_CAN[me.role]?.includes('*') || ROLE_CAN[me.role]?.includes(a));
 const isAdmin = () => me?.role === 'admin';
 const roleBadge = r => `<span class="badge role-${r}">${ROLE_NAMES[r] || r}</span>`;
@@ -112,7 +119,7 @@ function softRefresh(force) {
   route();
 }
 setInterval(async () => {
-  if (!me || !db || document.hidden || hasPending()) return;
+  if (!me || !db || me.role === 'owner' || document.hidden || hasPending()) return;
   try {
     const v = await api('/api/ver');
     const changed = Object.keys(v).filter(k => v[k] !== verMap[k]);
@@ -305,8 +312,9 @@ const ROUTES = {
   crm: ['CRM · Lidlar', renderCRM, ['admin', 'menejer']], lead: ['CRM · Lid kartasi', renderLead, ['admin', 'menejer']],
   deals: ['Shartnomalar va toʻlovlar', renderDeals, ['admin', 'menejer', 'kassir']], warehouse: ['Ombor', renderWarehouse, ['admin', 'omborchi']],
   users: ['Foydalanuvchilar va faoliyat', renderUsers, A],
+  admin: ['Admin panel — mijozlar', renderAdmin, ['owner']],
 };
-const HOME = { admin: 'dashboard', menejer: 'shaxmatka', kassir: 'deals', omborchi: 'warehouse' };
+const HOME = { owner: 'admin', admin: 'dashboard', menejer: 'shaxmatka', kassir: 'deals', omborchi: 'warehouse' };
 function route() {
   if (!me) return;
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
@@ -1533,7 +1541,7 @@ const initials = n => String(n || '?').trim().split(/\s+/).map(w => w[0]).join('
 const avaHtml = (u, cls) => `<span class="${cls}">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : esc(initials(u.name || u.login))}</span>`;
 function renderMe() {
   if (!me) return;
-  $('#meBox').innerHTML = `${avaHtml(me, 'me-ava')}<span class="me-txt"><b>${esc(me.name || me.login)}</b><small>${ROLE_NAMES[me.role] || me.role}</small></span>`;
+  $('#meBox').innerHTML = `${avaHtml(me, 'me-ava')}<span class="me-txt"><b>${esc(me.name || me.login)}</b><small>${ROLE_NAMES[me.role] || me.role}${tenantInfo ? ' · ' + esc(tenantInfo.name) : ''}</small></span>`;
 }
 function loadImage(file) {
   return new Promise((res, rej) => {
@@ -1645,6 +1653,109 @@ function openSettings(tab = 'profile') {
 }
 applyTheme(); applyBg();
 
+/* ================= ADMIN PANEL (platforma egasi) ================= */
+function credsModal(title, company, login, password) {
+  const site = location.origin;
+  const text = `Brickly — ${company}\nSayt: ${site}\nLogin: ${login}\nParol: ${password}\n\nBirinchi kirishda parolni oʻzgartiring (pastdagi ism → Parolni oʻzgartirish).`;
+  const m = openModal(`<h3>${title}</h3>
+    <p class="muted">Bu maʼlumotlarni mijozga yuboring. <b>Parol faqat hozir koʻrinadi</b> — keyin uni koʻrib boʻlmaydi, faqat yangisini berish mumkin.</p>
+    <div class="kv" style="grid-template-columns:1fr">
+      <div><small>Sayt</small><b>${esc(site)}</b></div>
+      <div><small>Login</small><b style="font-family:monospace">${esc(login)}</b></div>
+      <div><small>Parol</small><b style="font-family:monospace;font-size:18px;letter-spacing:.05em">${esc(password)}</b></div>
+    </div>
+    <div class="actions"><button class="btn" data-close>Yopish</button><button class="btn primary" id="copyCreds">📋 Nusxa olish</button></div>`);
+  $('#copyCreds', m).onclick = async () => {
+    try { await navigator.clipboard.writeText(text); toast('Nusxa olindi — mijozga yuboring'); }
+    catch { toast('Nusxa olinmadi — qoʻlda belgilang'); }
+  };
+}
+async function renderAdmin() {
+  VIEW.innerHTML = '<div class="muted">Yuklanmoqda…</div>';
+  let tenants = [], log = [];
+  try { [tenants, log] = await Promise.all([api('/api/owner/tenants'), api('/api/owner/log')]); }
+  catch (e) { VIEW.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+  const q = (renderAdmin.q || '').toLowerCase();
+  const list = tenants.filter(t => !q || (t.name + ' ' + t.adminLogin + ' ' + t.note).toLowerCase().includes(q))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const totalUsers = tenants.reduce((s, t) => s + t.users, 0);
+  VIEW.innerHTML = `
+  <div class="kpis">
+    <div class="kpi"><div class="l">Mijozlar</div><div class="v">${tenants.length}</div><div class="s">kompaniya</div></div>
+    <div class="kpi"><div class="l">Faol</div><div class="v" style="color:#16a34a">${tenants.filter(t => t.active).length}</div></div>
+    <div class="kpi ${tenants.some(t => !t.active) ? 'warn' : ''}"><div class="l">Bloklangan</div><div class="v">${tenants.filter(t => !t.active).length}</div></div>
+    <div class="kpi"><div class="l">Foydalanuvchilar</div><div class="v">${totalUsers}</div><div class="s">barcha mijozlarda</div></div>
+  </div>
+  <div class="card" style="padding:0;overflow:auto">
+    <div class="toolbar" style="padding:16px 16px 0"><h3 style="margin:0">Mijozlar (kompaniyalar)</h3><span class="sp"></span>
+      <input id="tq" placeholder="Qidirish: nom yoki login" value="${esc(renderAdmin.q || '')}" style="width:220px">
+      <button class="btn primary" id="addTenant">+ Yangi mijoz</button></div>
+    <table style="margin-top:12px"><tr><th>Kompaniya</th><th>Admin login</th><th class="num">Xodimlar</th><th>Ochilgan</th><th>Maʼlumot</th><th>Holat</th><th></th></tr>
+    ${list.map(t => `<tr>
+      <td><b>${esc(t.name)}</b>${t.note ? `<div class="muted" style="font-size:12px">${esc(t.note)}</div>` : ''}</td>
+      <td style="font-family:monospace">${esc(t.adminLogin || '—')}</td>
+      <td class="num">${t.activeUsers} / ${t.users}</td>
+      <td>${esc(String(t.createdAt || '').slice(0, 10))}</td>
+      <td>${t.demo ? '<span class="badge b-blue">Demo</span>' : '<span class="badge b-gray">Boʻsh baza</span>'}</td>
+      <td>${t.active ? '<span class="badge b-free">Faol</span>' : '<span class="badge b-sold">Bloklangan</span>'}</td>
+      <td style="white-space:nowrap">
+        <button class="btn sm" data-tpw="${t.id}">🔑 Yangi parol</button>
+        <button class="btn sm" data-tact="${t.id}">${t.active ? 'Bloklash' : 'Faollashtirish'}</button>
+        <button class="btn sm" data-tedit="${t.id}">✎</button>
+        <button class="btn sm danger" data-tdel="${t.id}">✕</button></td></tr>`).join('') || `<tr><td colspan=7 class="muted" style="padding:20px">Hali mijoz yoʻq. “+ Yangi mijoz” tugmasi bilan birinchisini qoʻshing.</td></tr>`}
+    </table>
+  </div>
+  <div class="card" style="margin-top:16px;padding:0;overflow:auto;max-height:380px">
+    <div style="padding:16px 16px 0"><h3>Platforma jurnali</h3></div>
+    <table><tr><th>Vaqt</th><th>Login</th><th>Harakat</th></tr>
+    ${log.map(l => { const [t, lg, , ...a] = String(l).split('\t'); const act = a.join(' ');
+      return `<tr><td style="white-space:nowrap">${esc(t)}</td><td>${esc(lg)}</td><td style="${/xato|notoʻgʻri/.test(act) ? 'color:var(--sold)' : ''}">${esc(act)}</td></tr>`; }).join('') || '<tr><td colspan=3 class="muted">Boʻsh</td></tr>'}</table>
+  </div>`;
+  const byId = id => tenants.find(t => t.id === id);
+  $('#tq').onchange = e => { renderAdmin.q = e.target.value.trim(); rerender(); };
+  $('#addTenant').onclick = () => formModal('Yangi mijoz — kirish ochish', [
+    { name: 'name', label: 'Kompaniya nomi', required: true, full: true },
+    { name: 'adminLogin', label: 'Admin login (a-z, 0-9, . _ -)', required: true },
+    { name: 'adminName', label: 'Masʼul shaxs ismi (ixtiyoriy)' },
+    { name: 'password', label: 'Parol (avtomatik yaratildi, oʻzgartirsa boʻladi)', value: genPw(), full: true },
+    { name: 'demo', label: 'Namunaviy (demo) maʼlumot bilan boshlansin', type: 'checkbox', value: true },
+    { name: 'note', label: 'Izoh (telefon, shartnoma, tarif…)', full: true },
+  ], v => {
+    v.adminLogin = v.adminLogin.toLowerCase();
+    api('/api/owner/tenants', { method: 'POST', body: JSON.stringify(v) })
+      .then(() => { rerender(); credsModal('Mijoz yaratildi ✓', v.name, v.adminLogin, v.password); })
+      .catch(e => toast(e.message));
+    return false;
+  }, { submit: 'Yaratish', preview: v => `Mijoz <b>${esc(v.name || '…')}</b> oʻz alohida bazasiga ega boʻladi va oʻz xodimlarini oʻzi qoʻshadi. Parol kamida 8 belgi.` });
+  $$('[data-tpw]').forEach(b => b.onclick = () => {
+    const t = byId(b.dataset.tpw);
+    formModal(`${esc(t.name)} — yangi parol`, [{ name: 'password', label: `Admin (${t.adminLogin}) uchun yangi parol`, value: genPw(), full: true }], v => {
+      api('/api/owner/tenants/password', { method: 'POST', body: JSON.stringify({ id: t.id, password: v.password }) })
+        .then(r => credsModal('Parol yangilandi ✓', t.name, r.login, v.password)).catch(e => toast(e.message));
+      return false;
+    }, { submit: 'Parolni oʻrnatish' });
+  });
+  $$('[data-tact]').forEach(b => b.onclick = async () => {
+    const t = byId(b.dataset.tact);
+    if (!confirm(t.active ? `“${t.name}” bloklansinmi? Uning barcha xodimlari tizimga kira olmaydi (maʼlumotlar saqlanadi).` : `“${t.name}” qayta faollashtirilsinmi?`)) return;
+    try { await api('/api/owner/tenants/update', { method: 'POST', body: JSON.stringify({ id: t.id, active: !t.active }) }); toast(t.active ? 'Bloklandi' : 'Faollashtirildi'); rerender(); } catch (e) { toast(e.message); }
+  });
+  $$('[data-tedit]').forEach(b => b.onclick = () => {
+    const t = byId(b.dataset.tedit);
+    formModal('Mijozni tahrirlash', [{ name: 'name', label: 'Kompaniya nomi', value: t.name, full: true }, { name: 'note', label: 'Izoh', value: t.note, full: true }], v => {
+      api('/api/owner/tenants/update', { method: 'POST', body: JSON.stringify({ id: t.id, ...v }) }).then(() => { closeModal(); rerender(); }).catch(e => toast(e.message));
+      return false;
+    });
+  });
+  $$('[data-tdel]').forEach(b => b.onclick = async () => {
+    const t = byId(b.dataset.tdel);
+    const typed = prompt(`DIQQAT: “${t.name}” va uning BARCHA maʼlumotlari (shaxmatka, shartnomalar, toʻlovlar, ombor, xodimlar) butunlay oʻchiriladi. Qaytarib boʻlmaydi.\n\nTasdiqlash uchun kompaniya nomini yozing:`);
+    if (typed === null) return;
+    if (typed.trim() !== t.name) return toast('Nom mos kelmadi — oʻchirilmadi');
+    try { await api('/api/owner/tenants?id=' + encodeURIComponent(t.id), { method: 'DELETE' }); toast('Mijoz oʻchirildi'); rerender(); } catch (e) { toast(e.message); }
+  });
+}
+
 /* ---------- auth screens ---------- */
 function authCard(inner) {
   const a = $('#auth'); a.innerHTML = `<div class="auth-card"><div class="logo" style="color:var(--ink);padding:0"><span class="logo-mark">B</span> Brickly</div>${inner}</div>`;
@@ -1667,8 +1778,8 @@ function showLogin(msg) {
   setTimeout(() => $('#lf input')?.focus(), 50);
 }
 function showSetup() {
-  const a = authCard(`<h2>Birinchi sozlash</h2><div class="muted">Administrator (rahbar) hisobini yarating. Keyin xodimlarni “Foydalanuvchilar” boʻlimida qoʻshasiz.</div>
-    <form id="sf">${setupNeedCode ? '<label>Sozlash kodi (Vercel → loyiha → Logs, “BRICKLY SETUP CODE” qatori)<input name="code" required autocomplete="off"></label>' : ''}
+  const a = authCard(`<h2>Birinchi sozlash</h2><div class="muted">${setupNeedCode ? 'Platforma egasi (sizning) hisobingizni yarating. Keyin Admin panelda mijozlarga kirish ochasiz.' : 'Administrator (rahbar) hisobini yarating. Keyin xodimlarni “Foydalanuvchilar” boʻlimida qoʻshasiz.'}</div>
+    <form id="sf">${setupNeedCode ? '<label>Sozlash kodi — Vercel → brickly → Logs sahifasida “BRICKLY SETUP CODE:” dan keyingi 12 ta harf/raqam<input name="code" required autocomplete="off" placeholder="masalan: A1B2C3D4E5F6" maxlength="12" style="text-transform:uppercase;letter-spacing:.1em"></label>' : ''}
     <label>Login<input name="login" required pattern="[a-z0-9._\\-]{3,32}" placeholder="masalan: rahbar" autocomplete="username"></label>
     <label>Parol (kamida 8 belgi)<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
     <div class="auth-err" id="serr"></div><button class="btn primary">Yaratish va kirish</button></form>`);
@@ -1689,7 +1800,9 @@ async function loadDb() {
   if (empty) {
     const legacy = await api('/api/legacy').catch(() => null);
     if (legacy && Array.isArray(legacy.projects)) { db = legacy; delete db.seq; for (const k of SECTIONS) if (k !== 'meta') db[k] ||= []; toast('Eski maʼlumotlar yangi formatga koʻchirildi'); }
-    else seed();
+    else if (!tenantInfo || tenantInfo.demo) seed();          // localhost yoki demo mijoz — namunaviy maʼlumot
+    else db.managers = [];                                   // haqiqiy mijoz — boʻsh baza
+    if (tenantInfo) db.company = { name: tenantInfo.name };
   }
   lastSaved = {};
   verMap = { ...(raw._ver || {}) };
@@ -1698,11 +1811,12 @@ async function loadDb() {
   if (empty) save();
 }
 async function start(r) {
-  me = r.user; perms = r.perms || { read: [], write: [] }; staff = r.staff || [];
+  me = r.user; perms = r.perms || { read: [], write: [] }; staff = r.staff || []; tenantInfo = r.tenant || null;
   $('#auth').classList.remove('open');
   renderMe();
   $$('#nav a').forEach(a => { a.style.display = ROUTES[a.dataset.r]?.[2].includes(me.role) ? '' : 'none'; });
   $$('.admin-only').forEach(b => { b.style.display = isAdmin() ? '' : 'none'; });
+  if (me.role === 'owner') { db = { company: { name: 'Brickly' }, managers: [], projects: [], leads: [], deals: [], payments: [], materials: [], moves: [], plans: [] }; lastSaved = {}; route(); return; }
   try { await loadDb(); } catch (e) { if (e.message !== 'auth') toast('Maʼlumot yuklanmadi: ' + e.message); return; }
   if (perms.write.includes('projects')) releaseExpired();
   route();
