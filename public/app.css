@@ -895,3 +895,71 @@ html[data-theme="dark"] body.lite .card,html[data-theme="dark"] body.lite .kpi,h
 html[data-theme="dark"] .readonly-note{background:#161a22;border:1px solid var(--line);color:var(--ink2)}
 html[data-theme="dark"] .bgt-sw,html[data-theme="dark"] .pill-seg{border-color:#2a303c}
 html[data-theme="dark"] .int-card:hover{border-color:var(--brand)}
+
+/* ---------- Facebook oynasi (Ilm Town FacebookIntegration) ---------- */
+.modal.wide.imod-modal.fb-wide{width:1240px}
+.fbi{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px}
+.fbi-left{display:flex;flex-direction:column;gap:12px;padding-right:20px;border-right:1px solid var(--line)}
+.fbi-brand{display:flex;align-items:center;gap:12px}
+.fbi-brand b{display:block;font-weight:600}.fbi-brand small{display:block;color:var(--muted);font-size:12px}
+.fbi-logo{width:48px;height:48px;flex:0 0 48px;border-radius:12px;background:#1877f2;color:#fff;display:grid;place-items:center}
+.fbi-main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.fbi-h{margin:0;font-size:16px;font-weight:600}.fbi-sub{margin:2px 0 0;font-size:14px;color:var(--muted)}
+.fbi-acc{display:flex;align-items:center;gap:12px}.fbi-acc b{font-weight:600}
+.fb-pic{border-radius:50%;background:#1877f2;color:#fff;display:inline-grid;place-items:center;flex-shrink:0}
+.fbi-out{border:0;background:transparent;padding:0;display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:14px;font-weight:600;color:var(--sold);cursor:pointer}
+.btn.fb-btn{background:#1877f2;border-color:#1877f2;color:#fff}.btn.fb-btn:hover{background:#166fe0}
+.fbi-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:stretch}
+.fbi-tile{display:flex;flex-direction:column;align-items:center;text-align:center;border:1px solid var(--line);border-radius:16px;padding:16px;background:color-mix(in srgb,var(--panel) 80%,var(--line2));min-height:240px}
+.fbi-ic{color:#1877f2}.fbi-tile b{margin-top:8px;font-weight:600}.fbi-tile p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.fbi-body{margin-top:12px;width:100%}
+.fbi-add{margin:0 auto;display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;font:inherit;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer}
+.fbi-add span{width:24px;height:24px;border-radius:50%;border:1px solid currentColor;display:grid;place-items:center}
+.fbi-forms{margin-top:12px;text-align:left}
+.fbi-forms-h{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 8px 0;margin-bottom:4px;font-size:11px;color:var(--muted)}
+.fbi-count{background:var(--line2);border-radius:999px;padding:1px 6px;font-weight:600}
+html[data-theme="dark"] .fbi-count{background:#1f2430}
+.fbi-scroll{max-height:340px;overflow-y:auto;padding-right:4px}
+.fbi-form{display:flex;align-items:center;gap:4px;border-radius:8px;padding:4px 8px}
+.fbi-form:hover{background:var(--line2)}html[data-theme="dark"] .fbi-form:hover,html[data-theme="dark"] .fbi-adrow:hover{background:#1a1e27}
+.fbi-fname{flex:1;min-width:0;border:0;background:transparent;text-align:left;font:inherit;font-size:14px;font-weight:500;color:var(--ink);padding:2px 0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbi-del{border:0;background:transparent;color:var(--muted);padding:4px;cursor:pointer;opacity:.45;display:grid;place-items:center}
+.fbi-form:hover .fbi-del,.fbi-adrow:hover .fbi-del{opacity:1}.fbi-del:hover{color:var(--sold)}
+.fbi-more{margin-top:4px;width:100%;border:0;background:transparent;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px;border-radius:8px;font:inherit;font-size:12px;font-weight:600;color:#1877f2;cursor:pointer}
+.fbi-adrow{display:flex;align-items:center;gap:8px;border-radius:12px;padding:6px 8px;text-align:left}.fbi-adrow:hover{background:var(--line2)}
+.fbi-adbtn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:0;font:inherit;color:var(--ink);cursor:pointer;text-align:left}
+.fbi-adbtn b{display:block;font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fbi-adbtn small{display:block;font-size:11px;color:var(--muted)}
+.fbi-link{border:0;background:transparent;padding:0;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:14px;font-weight:500;color:var(--muted);cursor:pointer}
+.fbi-link.danger{color:var(--sold)}
+.fbf-tabs{gap:20px}.fbf-tabs button{padding:0 0 8px}
+.fbf-grid{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);align-items:center;gap:8px;margin-bottom:8px}
+.fbf-head{font-size:12px;color:var(--muted)}.fbf-head span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbf-q{height:36px;display:flex;align-items:center;padding:0 10px;border:1px solid var(--line);border-radius:10px;font-size:14px;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fbf-grid select{height:36px}
+.fbf-row{display:grid;grid-template-columns:34% minmax(0,1fr);align-items:center;gap:12px;font-size:14px;margin-bottom:12px}
+.fbf-tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:36px;border:1px solid var(--line);border-radius:10px;padding:4px 8px}
+.fbf-tags input{flex:1;min-width:90px;border:0;background:transparent;outline:none;padding:2px}
+.fbf-tags .chip button{border:0;background:transparent;padding:0;color:var(--muted);cursor:pointer}
+.fbf-stage{display:flex;height:36px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.fbf-stage span{display:flex;align-items:center;padding:0 12px;border-right:1px solid var(--line);font-size:12px;color:var(--muted)}
+.fbf-stage select{flex:1;border:0;border-radius:0;background:transparent}
+.fbf-acts{display:flex;gap:16px;margin-top:6px}
+@media (max-width:900px){.fbi{grid-template-columns:1fr}.fbi-left{border-right:0;padding-right:0}.fbi-tiles{grid-template-columns:1fr 1fr}}
+
+/* ---------- Telegram oynasi (Ilm Town TelegramSection) ---------- */
+.modal.imod-modal.tg-modal{width:600px}
+.tg-hero{display:flex;flex-direction:column;align-items:center;gap:12px;margin-bottom:24px}
+.tg-big{width:120px;height:120px;border-radius:50%;background:#2aabee;color:#fff;display:grid;place-items:center}
+.tg-hero p{margin:0;font-size:12px;color:var(--muted);text-align:center}
+.tg-text{margin:0 0 16px;font-size:14px;color:var(--muted)}
+.tg-muted{color:var(--muted)}.tg-small{font-size:12px;display:flex;align-items:center;gap:6px;margin-top:6px}
+.tg-err{margin-top:10px;font-size:14px;color:var(--sold)}
+.tg-active{display:flex;flex-wrap:wrap;align-items:center;gap:16px}.tg-active>div{flex:1;min-width:0}
+.tg-name{display:flex;align-items:center;gap:8px;font-weight:500}.tg-name svg{width:16px;height:16px}
+.tg-qr{display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px}
+.tg-qrbox{width:200px;height:200px;flex-shrink:0;border-radius:16px;background:#fff;padding:8px;display:grid;place-items:center;color:#888}
+.tg-qrbox svg{width:100%;height:100%}
+.tg-qrtxt{max-width:320px;display:flex;flex-direction:column;gap:8px;font-size:14px}.tg-qrtxt ol{margin:0;padding-left:20px;color:var(--ink2)}
+.tg-form{display:flex;flex-direction:column;gap:12px;max-width:440px}
+.tg-form label{display:flex;flex-direction:column;gap:6px}.tg-form .label{font-size:12px;font-weight:500;color:var(--muted)}
+.spin{display:inline-flex;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}

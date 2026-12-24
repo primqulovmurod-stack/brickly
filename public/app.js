@@ -1768,6 +1768,7 @@ function openIntegration(d) {
   const m = openModal(`<button class="x" data-close>✕</button><h3>${d.name}</h3><div id="imod"></div>
     <div class="actions"><button class="btn" data-close>Yopish</button></div>`, d.key === 'facebook' || d.key === 'instagram');
   m.classList.add('imod-modal');
+  if (d.key === 'facebook') m.classList.add('fb-wide');
   const box = $('#imod', m);
   let tab = 'about';
   const left = st => `<aside class="imod-left">${INT_LOGO[d.key].replace('int-logo', 'int-logo int-logo-lg')}
@@ -1779,23 +1780,17 @@ function openIntegration(d) {
     const st = intState(d.key);
     rerenderBg();
     if (d.key === 'telegram') {
-      box.innerHTML = `<div class="imod-hero">${INT_LOGO.telegram.replace('int-logo', 'int-logo int-logo-xl')}<small class="muted">${esc(d.desc)}</small></div>
-        ${st?.enabled ? `<div class="imod-conn">${CHK}<span>Bot ulangan: <b>${esc(st.botName || 'Telegram bot')}</b> · token •••• ${esc(String(st.botToken || '').slice(-4))}</span><button class="btn sm danger" data-off>Uzish</button></div>` : ''}
-        <p class="imod-text">Shaxsiy Telegram akkauntingizni ulang — mijozlar yozgan xabarlar Inboxʼda chiqadi, javobingiz shu akkauntdan ketadi.</p>
-        <div class="imod-btns"><button class="btn green" data-tg="qr">▦ QR kod bilan ulash</button><button class="btn" data-tg="phone">☏ Telefon raqam orqali</button><button class="btn ghost" data-tg="bot">Bot token orqali</button></div>
-        <div id="tgArea"></div>`;
-      $$('[data-tg]', box).forEach(b => b.onclick = () => {
-        const area = $('#tgArea', box);
-        if (b.dataset.tg === 'bot') { const f = intForm(d, st, draw, st?.enabled ? 'Saqlash' : 'Botni ulash'); area.innerHTML = f.html; f.bind(area); }
-        else area.innerHTML = `<div class="readonly-note" style="margin-top:14px">Shaxsiy akkauntni ${b.dataset.tg === 'qr' ? 'QR kod' : 'telefon raqam'} orqali ulash serverda doimiy Telegram sessiyasini talab qiladi — bu keyingi bosqichda yoqiladi. Hozir <b>Bot token orqali</b> ulashingiz mumkin.</div>`;
-      });
+      // Ilm Town TelegramSection.tsx bilan bir xil: QR yoki telefon → kod → (2FA parol)
+      m.classList.add('tg-modal');
+      box.innerHTML = `<div class="tg-hero"><span class="tg-big">${LI.send(52)}</span><p>${esc(d.desc)}</p></div>
+        <p class="tg-text">Shaxsiy Telegram akkauntingizni ulang — mijozlar yozgan xabarlar Inboxʼda chiqadi, javobingiz shu akkauntdan ketadi</p>
+        <div id="tgBody"></div>`;
+      tgRender($('#tgBody', box), d);
     } else if (d.key === 'instagram') {
       box.innerHTML = `<div class="imod-split">${left(st)}<section class="imod-right">
         <h4>Akkauntingiz</h4><p class="muted">Instagram Facebook akkaunt orqali yoki token bilan ulanadi. Akkauntni almashtirish uchun “Chiqish”ni bosing.</p>
         ${st?.enabled ? `<div class="imod-acc"><span class="imod-ava">${esc((st.username || 'I').replace('@', '').slice(0, 1).toUpperCase())}</span><b>${esc(st.username || 'Instagram akkaunt')}</b><button class="linkbtn danger" data-off>⎋ Chiqish</button></div>`
-          : `<button class="btn" data-fb-login>Facebook orqali kirish</button>`}
-        <div class="imod-box"><h4>Instagram API</h4><p class="muted">Instagram akkaunt toʻgʻridan-toʻgʻri ulanadi (Facebook sahifasiz). Direct va izohlar Inboxʼga tushadi, javob CRMʼdan ketadi.</p>
-          <button class="btn sm" data-tok>Token bilan ulash</button><div id="igForm"></div></div>
+          : `<button class="btn fb-btn" data-fb-login>${LI.facebook(15)} Facebook orqali kirish</button><div id="igForm"></div>`}
         <h4>Instagram orqali lid olish vositalari</h4><p class="muted">Instagram xabarlari va izohlari Inboxʼga tushadi, javob CRMʼdan ketadi.</p>
         <h5>Direct & Stories</h5><p class="muted">Mijozlar bilan chat orqali yozishing</p>
         ${st?.enabled ? `<div class="imod-item">◎ <b>${esc(st.username || 'akkaunt')}</b> <button class="icon-del" data-off title="Uzish">🗑</button></div>` : ''}
@@ -1804,34 +1799,52 @@ function openIntegration(d) {
         <label class="switch-row"><input type="checkbox" id="igCom" ${st?.comments ? 'checked' : ''} ${st?.enabled ? '' : 'disabled'}><span class="switch"></span><span>Izohlarni Inboxʼga olish</span></label>
       </section></div>`;
       const igFields = { ...d, fields: [{ name: 'username', label: 'Instagram username', ph: '@kompaniya', required: true }, ...d.fields] };
-      $('[data-tok]', box).onclick = () => { const f = intForm(igFields, st, draw, st?.enabled ? 'Saqlash' : 'Ulash'); $('#igForm', box).innerHTML = f.html; f.bind($('#igForm', box)); };
-      $('[data-fb-login]', box) && ($('[data-fb-login]', box).onclick = () => toast('Facebook orqali kirish Meta ilova tasdigʻidan keyin yoqiladi — hozir token bilan ulang'));
+      // Meta ilovasi tasdiqlanguncha "Facebook orqali kirish" akkaunt maʼlumotlari formasini ochadi
+      $('[data-fb-login]', box) && ($('[data-fb-login]', box).onclick = () => { const f = intForm({ ...igFields, help: 'Meta ilovasi tasdiqlangach bu tugma bir bosishda Facebook orqali kiradi. Hozircha akkaunt maʼlumotlari bilan ulang.' }, st, draw, 'Ulash'); $('#igForm', box).innerHTML = f.html; f.bind($('#igForm', box)); });
       $('#igGreetSave', box).onclick = () => { intSave(d.key, { greeting: $('#igGreet', box).value.trim() }); toast('Salomlashish xabari saqlandi'); };
       $('#igCom', box).onchange = e => { intSave(d.key, { comments: e.target.checked }); };
     } else if (d.key === 'facebook') {
+      // Ilm Town FacebookIntegration.tsx bilan bir xil tuzilma: chapda integratsiya, oʻngda vositalar
+      const live = !!st?.enabled;
       const forms = st?.forms || [];
-      box.innerHTML = `<div class="imod-split">${left(st)}<section class="imod-right">
-        <h4>Facebook orqali lid olish vositalari</h4><p class="muted">Facebook vositalari orqali lidlarni oling va ular bilan ishlashni osonlashtiring: formalar, reklama va boshqalar.</p>
-        ${st?.enabled ? `<div class="imod-acc"><span class="imod-ava">${esc((st.pageName || 'F').slice(0, 1).toUpperCase())}</span><b>${esc(st.pageName || 'Facebook sahifa')}</b><button class="linkbtn danger" data-off>⎋ Chiqish</button></div>`
-          : `<div id="fbForm"></div>`}
-        <div class="fb-tools">
-          <div class="fb-tool"><span class="fb-ic">💬</span><b>Messenger</b><small>Mijozlar bilan chat orqali yozishing</small>
-            <label class="switch-row" style="justify-content:center"><input type="checkbox" id="fbMsg" ${st?.messenger ? 'checked' : ''} ${st?.enabled ? '' : 'disabled'}><span class="switch"></span></label></div>
-          <div class="fb-tool"><span class="fb-ic">📄</span><b>Facebook forma</b><small>Lidlarni Facebook formasi orqali oling</small>
-            <button class="linkbtn" id="fbAddForm" ${st?.enabled ? '' : 'disabled'}>⊕ Forma qoʻshish</button>
-            ${forms.length ? `<div class="fb-forms"><div class="fb-forms-h"><span>${esc(st.pageName || '')}</span><span class="badge b-gray">${forms.length}</span></div>${forms.map((f, i) => `<div class="fb-form"><span>${esc(f.name || f.id)}</span><button class="icon-del" data-delform="${i}">🗑</button></div>`).join('')}</div>` : ''}</div>
-          <div class="fb-tool"><span class="fb-ic">📣</span><b>Facebook reklama</b><small>Reklama akkauntini ulang va kampaniyalarni kuzating</small>
-            ${st?.adAccount ? `<div class="fb-ad"><b>${esc(st.adAccount)}</b><button class="icon-del" id="fbAdDel" title="Uzish">⎋</button></div>` : `<button class="linkbtn" id="fbAdAdd" ${st?.enabled ? '' : 'disabled'}>⊕ Reklama akkauntini ulash</button>`}</div>
-          <div class="fb-tool"><span class="fb-ic">🗨</span><b>Izohlar</b><small>Facebook izohlaridan lid oling va CRMʼdan javob bering</small>
-            <label class="switch-row" style="justify-content:center"><input type="checkbox" id="fbCom" ${st?.comments ? 'checked' : ''} ${st?.enabled ? '' : 'disabled'}><span class="switch"></span></label></div>
-        </div></section></div>`;
-      if (!st?.enabled) { const fbF = { ...d, fields: [{ name: 'pageName', label: 'Sahifa nomi', ph: 'Kompaniya', required: true }, ...d.fields.filter(f => f.name !== 'formIds')] }; const f = intForm(fbF, st, draw, 'Sahifani ulash'); $('#fbForm', box).innerHTML = f.html; f.bind($('#fbForm', box)); }
-      $('#fbMsg', box).onchange = e => intSave(d.key, { messenger: e.target.checked });
-      $('#fbCom', box).onchange = e => intSave(d.key, { comments: e.target.checked });
-      $('#fbAddForm', box).onclick = () => formModalInline('Forma qoʻshish', [{ name: 'name', label: 'Forma nomi', required: true }, { name: 'id', label: 'Forma ID (Meta Lead Ads)', required: true }], v => { intSave(d.key, { forms: [...forms, v] }); draw(); });
-      $$('[data-delform]', box).forEach(b => b.onclick = () => { if (confirm('Forma oʻchirilsinmi?')) { intSave(d.key, { forms: forms.filter((_, i) => i !== +b.dataset.delform) }); draw(); } });
-      $('#fbAdAdd', box) && ($('#fbAdAdd', box).onclick = () => formModalInline('Reklama akkaunti', [{ name: 'adAccount', label: 'Reklama akkaunti nomi yoki ID (act_…)', required: true }], v => { intSave(d.key, { adAccount: v.adAccount }); draw(); }));
-      $('#fbAdDel', box) && ($('#fbAdDel', box).onclick = () => { intSave(d.key, { adAccount: '' }); draw(); });
+      const FB_SHOWN = 4;
+      const shown = fbShowAll ? forms : forms.slice(0, FB_SHOWN);
+      const hidden = forms.length - FB_SHOWN;
+      const pic = (size) => `<span class="fb-pic" style="width:${size}px;height:${size}px">${LI.facebook(size * 0.45)}</span>`;
+      box.innerHTML = `<div class="fbi">
+        <aside class="fbi-left"><div class="fbi-brand"><span class="fbi-logo">${LI.facebook(24)}</span><div><b>Facebook</b><small>Ishlab chiqaruvchi: Brickly</small></div></div>
+          ${live ? '<div><button class="btn sm" data-fbout>Uzish</button></div>' : ''}</aside>
+        <div class="fbi-main">
+          <div><h3 class="fbi-h">Facebook orqali lid olish vositalari</h3><p class="fbi-sub">Facebook vositalari orqali lidlarni olish va ular bilan ishlashni osonlashtiring: formalar, reklama va boshqalar.</p></div>
+          ${live ? `<div class="fbi-acc">${pic(36)}<b>${esc(st.userName || st.pageName || 'Facebook')}</b><button class="fbi-out" data-fbout>${LI.logout(15)} Chiqish</button></div>`
+            : `<div><button class="btn fb-btn" id="fbSignIn">${LI.facebook(15)} Facebook bilan kirish</button></div><div id="fbConnect"></div>`}
+          <div class="fbi-tiles">
+            <div class="fbi-tile"><span class="fbi-ic">${LI.msg(30)}</span><b>Messenger</b><p>Mijozlar bilan chat orqali yozishing</p></div>
+            <div class="fbi-tile"><span class="fbi-ic">${LI.file(30)}</span><b>Facebook forma</b><p>Lidlarni Facebook formasi orqali oling</p>
+              ${live ? `<div class="fbi-body"><button class="fbi-add" id="fbAddForm"><span>${LI.plus(14)}</span> Forma qoʻshish</button>
+                ${forms.length ? `<div class="fbi-forms"><div class="fbi-forms-h"><span>${esc(st.pageName || 'Ulangan formalar')}</span><span class="fbi-count">${forms.length}</span></div>
+                  <div class="${fbShowAll && forms.length > 8 ? 'fbi-scroll' : ''}">${shown.map(f => `<div class="fbi-form"><button class="fbi-fname" data-openform="${esc(f.id)}" title="${esc(f.name)}">${esc(f.name)}</button><button class="fbi-del" data-delform="${esc(f.id)}" title="Formani oʻchirish">${LI.trash(14)}</button></div>`).join('')}</div>
+                  ${hidden > 0 ? `<button class="fbi-more" id="fbMore">${fbShowAll ? LI.up(14) : LI.down(14)} ${fbShowAll ? 'Yigʻish' : `Yana ${hidden} ta koʻrsatish`}</button>` : ''}</div>` : ''}</div>` : ''}</div>
+            <div class="fbi-tile"><span class="fbi-ic">${LI.mega(30)}</span><b>Facebook reklama</b><p>Reklama akkauntini ulang va kampaniyalarni kuzating</p>
+              ${live ? `<div class="fbi-body"><div class="fbi-adrow"><button class="fbi-adbtn" id="fbAdAcc" title="Reklama akkaunti">${pic(24)}<span><b>${esc(st.userName || st.pageName || 'Facebook')}</b><small>${esc(st.adAccount || 'Kampaniyalar')}</small></span></button><button class="fbi-del" data-fbout title="Chiqish">${LI.logout(14)}</button></div></div>` : ''}</div>
+            <div class="fbi-tile"><span class="fbi-ic">${LI.msgs(30)}</span><b>Izohlar</b><p>Facebook izohlaridan lid oling va CRMʼdan javob bering</p></div>
+          </div>
+        </div></div>`;
+      $$('[data-fbout]', box).forEach(b => b.onclick = () => { if (!confirm('Facebook akkauntdan chiqasizmi? Formalardan lidlar kelmay qoladi.')) return; intRemove(d.key); toast('Facebook uzildi'); draw(); });
+      $('#fbSignIn', box) && ($('#fbSignIn', box).onclick = () => {
+        const fbF = { ...d, help: 'Meta ilovasi tasdiqlangach “Facebook bilan kirish” bir bosishda ishlaydi. Hozircha sahifa maʼlumotlari bilan ulang (Meta Business Suite → Sozlamalar).',
+          fields: [{ name: 'userName', label: 'Akkaunt nomi', ph: 'Ism Familiya', required: true }, { name: 'pageName', label: 'Sahifa nomi', ph: 'Kompaniya', required: true }, ...d.fields.filter(f => f.name !== 'formIds')] };
+        const f = intForm(fbF, st, draw, 'Ulash'); $('#fbConnect', box).innerHTML = f.html; f.bind($('#fbConnect', box));
+      });
+      $('#fbMore', box) && ($('#fbMore', box).onclick = () => { fbShowAll = !fbShowAll; draw(); });
+      $$('[data-delform]', box).forEach(b => b.onclick = () => { const f = forms.find(x => x.id === b.dataset.delform); if (!f || !confirm(`"${f.name}" formasini oʻchirasizmi? Undan lidlar kelmay qoladi.`)) return; intSave(d.key, { forms: forms.filter(x => x.id !== f.id) }); draw(); });
+      $$('[data-openform]', box).forEach(b => b.onclick = () => openFbForm(d, b.dataset.openform));
+      $('#fbAddForm', box) && ($('#fbAddForm', box).onclick = () => formModal('Forma qoʻshish', [
+        { name: 'name', label: 'Forma nomi (Meta Lead Ads dagi nomi)', required: true, full: true },
+        { name: 'id', label: 'Forma ID', required: true, full: true },
+      ], v => { if (forms.some(x => x.id === v.id)) { toast('Bu forma allaqachon qoʻshilgan'); return false; } intSave(d.key, { forms: [...forms, { id: v.id, name: v.name, tags: [], stage: 'new', map: {} }] }); setTimeout(() => openFbForm(d, v.id), 0); }, { submit: 'Qoʻshish' }));
+      $('#fbAdAcc', box) && ($('#fbAdAcc', box).onclick = () => formModal('Facebook reklama · akkaunt', [{ name: 'adAccount', label: 'Reklama akkaunti nomi (act_…)', value: st.adAccount || '', full: true }],
+        v => { intSave(d.key, { adAccount: v.adAccount }); setTimeout(() => openIntegration(d), 0); }));
     } else {
       const info = INT_INFO[d.key];
       box.innerHTML = `<div class="imod-split">${left(st)}<section class="imod-right">
@@ -1849,6 +1862,125 @@ function openIntegration(d) {
   const rerenderBg = () => { if (location.hash.startsWith('#/integrations')) { const keep = $('#modal').innerHTML; void keep; renderIntegrationsQuiet(); } };
   draw();
 }
+// Lucide uslubidagi ikonkalar (Ilm Town bilan bir xil)
+const lic = (size, body, fill) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill || 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const LI = {
+  facebook: s => lic(s, '<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>'),
+  msg: s => lic(s, '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>'),
+  file: s => lic(s, '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8M16 13H8M16 17H8"/>'),
+  mega: s => lic(s, '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>'),
+  msgs: s => lic(s, '<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>'),
+  logout: s => lic(s, '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>'),
+  plus: s => lic(s, '<path d="M5 12h14M12 5v14"/>'),
+  trash: s => lic(s, '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>'),
+  down: s => lic(s, '<path d="m6 9 6 6 6-6"/>'),
+  up: s => lic(s, '<path d="m18 15-6-6-6 6"/>'),
+  link: s => lic(s, '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
+  send: s => lic(s, '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>'),
+};
+let fbShowAll = false;
+// Telegram ulash oqimi (TelegramSection.tsx): holatlar — null (boshlanish), 'qr', 'code', 'password', 'active'
+const QR_ICON = s => lic(s, '<rect x="3" y="3" width="5" height="5" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"/>');
+const PHONE_ICON = s => lic(s, '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>');
+const SPIN = s => `<span class="spin">${lic(s, '<path d="M21 12a9 9 0 1 1-6.2-8.6"/>')}</span>`;
+async function tgApi(body) {
+  try { return await api('/api/telegram/auth', body ? { method: 'POST', body: JSON.stringify(body) } : {}); }
+  catch (e) { return { error: e.status === 404 ? 'Server sozlanmagan (TELEGRAM_API_ID / API_HASH)' : e.message }; }
+}
+async function tgRender(el, d) {
+  const s = { acc: null, usePhone: false, busy: false, error: '', qr: '', via: '', canResend: false, ready: true, loaded: false, phone: '+998' };
+  let poll = null;
+  const load = async () => { const r = await tgApi(); s.ready = r.configured !== false && !r.error; if (r.error && !s.error) s.error = r.error; s.acc = r.account || null; s.loaded = true; };
+  const step = async body => { s.busy = true; s.error = ''; draw(); const r = await tgApi(body); s.busy = false; if (r.error) { s.error = r.error; return draw(); } if (r.qr) s.qr = r.qr; if (r.via) { s.via = r.via; s.canResend = !!r.canResend; } await load(); draw(); };
+  const draw = () => {
+    if (!el.isConnected) { clearInterval(poll); return; }
+    const st = s.acc?.status;
+    clearInterval(poll); poll = null;
+    if (!s.loaded) el.innerHTML = SPIN(18);
+    else if (!s.ready && !s.usePhone && !st && s.error && s.error.includes('TELEGRAM_API_ID') && false) el.innerHTML = `<p class="tg-muted">Server sozlanmagan (TELEGRAM_API_ID / API_HASH)</p>`;
+    else if (st === 'active') {
+      el.innerHTML = `<div class="tg-active"><div><div class="tg-name">${CHK} ${esc(s.acc.name || '')} ${s.acc.username ? `<span class="tg-muted">@${esc(s.acc.username)}</span>` : ''}</div>
+        <div class="tg-muted tg-small">${esc(s.acc.phone || '')}</div></div><button class="btn sm" id="tgOut">${LI.logout(14)} Uzish</button></div>`;
+      $('#tgOut', el).onclick = () => confirm('Telegram akkauntni uzasizmi?') && step({ step: 'logout' });
+    } else if (st === 'qr') {
+      el.innerHTML = `<div class="tg-qr"><div class="tg-qrbox">${s.qr || SPIN(20)}</div><div class="tg-qrtxt"><b>Telefoningizdagi Telegram bilan skanerlang</b>
+        <ol><li>Telegramʼni oching → Sozlamalar</li><li>Qurilmalar → Kompyuterni ulash (Link Desktop Device)</li><li>Kamerani shu QR kodga qarating</li></ol>
+        <div class="tg-muted tg-small">${SPIN(12)} Skanerlanishini kutyapmiz…</div>${s.error ? `<div class="tg-err">${esc(s.error)}</div>` : ''}
+        <div class="imod-btns"><button class="btn sm" id="tgToPhone">${PHONE_ICON(13)} Telefon raqam orqali kirish</button><button class="btn sm" id="tgCancel">Bekor qilish</button></div></div></div>`;
+      $('#tgToPhone', el).onclick = () => { s.qr = ''; s.usePhone = true; step({ step: 'cancel' }); };
+      $('#tgCancel', el).onclick = () => { s.qr = ''; s.usePhone = false; step({ step: 'cancel' }); };
+      poll = setInterval(async () => { const r = await tgApi({ step: 'qr_poll' }); if (r.error) { s.error = r.error; return; } if (r.qr) { s.qr = r.qr; const b = $('.tg-qrbox', el); if (b) b.innerHTML = r.qr; } if (r.next && r.next !== 'qr') { s.qr = ''; await load(); draw(); } }, 3000);
+    } else if (!st && !s.usePhone) {
+      el.innerHTML = `<div class="imod-btns"><button class="btn primary" id="tgQr" ${s.busy ? 'disabled' : ''}>${s.busy ? SPIN(14) : QR_ICON(15)} QR kod bilan ulash</button>
+        <button class="btn" id="tgPhone" ${s.busy ? 'disabled' : ''}>${PHONE_ICON(14)} Telefon raqam orqali</button></div>${s.error ? `<div class="tg-err">${esc(s.error)}</div>` : ''}`;
+      $('#tgQr', el).onclick = () => step({ step: 'qr' });
+      $('#tgPhone', el).onclick = () => { s.usePhone = true; s.error = ''; draw(); };
+    } else {
+      const via = { sms: 'Kod SMS orqali yuborildi', call: 'Telegram qoʻngʻiroq qiladi — kodni aytadi yoki raqamning oxirgi xonalari kod boʻladi', email: 'Kod Telegramʼga bogʻlangan elektron pochtangizga yuborildi' }[s.via]
+        || 'Kod SMS emas — Telegram ilovasiga, rasmiy “Telegram” chatiga keladi (shu raqam ochiq turgan telefon yoki kompyuterda)';
+      el.innerHTML = `<form class="tg-form" id="tgF">
+        ${!st ? `<label><span class="label">Telefon raqam</span><input name="phone" inputmode="tel" autocomplete="tel" value="${esc(s.phone)}" placeholder="+998 90 123 45 67"></label>` : ''}
+        ${st === 'code' ? `<label><span class="label">Telegramʼga kelgan kod (${esc(s.acc?.phone || '')})</span><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="12345" style="letter-spacing:.3em" autofocus>
+          <span class="tg-muted tg-small">${via}</span>${s.canResend ? '<button type="button" class="fbi-link" id="tgResend">Kod kelmadimi? Boshqa usulda yuborish (SMS / qoʻngʻiroq)</button>' : ''}</label>` : ''}
+        ${st === 'password' ? '<label><span class="label">Ikki bosqichli tekshiruv paroli</span><input name="password" type="password" autocomplete="current-password" autofocus></label>' : ''}
+        ${s.error ? `<div class="tg-err">${esc(s.error)}</div>` : ''}
+        <div class="imod-btns"><button class="btn primary" ${s.busy ? 'disabled' : ''}>${s.busy ? SPIN(14) : ''} ${!st ? 'Kod yuborish' : st === 'code' ? 'Tasdiqlash' : 'Kirish'}</button><button class="btn" type="button" id="tgBack" ${s.busy ? 'disabled' : ''}>Bekor qilish</button></div>
+        <p class="tg-muted tg-small">Faqat shaxsiy chatlar olinadi (guruh va kanallar emas). Sessiya shifrlangan holda saqlanadi; Telegram → Qurilmalar boʻlimidan istalgan payt uzishingiz mumkin.</p></form>`;
+      const f = $('#tgF', el);
+      f.onsubmit = e => { e.preventDefault(); if (!st) { s.phone = f.phone.value.trim(); step({ step: 'phone', phone: s.phone }); } else if (st === 'code') step({ step: 'code', code: f.code.value.trim() }); else step({ step: 'password', password: f.password.value }); };
+      $('#tgBack', el).onclick = () => { s.usePhone = false; s.error = ''; step({ step: 'cancel' }); };
+      $('#tgResend', el) && ($('#tgResend', el).onclick = () => step({ step: 'resend' }));
+    }
+  };
+  draw(); await load(); s.error = ''; draw();
+}
+// Bitta Facebook forma: "Maydonlar mosligi" va "Forma sozlamalari" (Ilm Town FormModal bilan bir xil)
+const FB_QUESTIONS = [['full_name', 'Toʻliq ism'], ['phone_number', 'Telefon raqam'], ['email', 'Email'], ['city', 'Shahar'], ['custom_rooms', 'Nechi xonali kvartira kerak?'], ['custom_budget', 'Byudjet']];
+const FB_TARGETS = [['', 'Yozilmasin'], ['name', 'Ism'], ['phone', 'Telefon'], ['interest', 'Qiziqish'], ['budget', 'Byudjet ($)'], ['note', 'Izoh']];
+const FB_DEFAULT_MAP = { full_name: 'name', phone_number: 'phone', custom_rooms: 'interest', custom_budget: 'budget', email: 'note', city: 'note' };
+function openFbForm(d, formId) {
+  const st = intState(d.key); const form0 = (st?.forms || []).find(f => f.id === formId); if (!form0) return;
+  const draft = { tags: [], stage: 'new', ...JSON.parse(JSON.stringify(form0)) };
+  draft.map = { ...FB_DEFAULT_MAP, ...(draft.map || {}) };
+  let tab = 'fields';
+  const m = openModal(`<button class="x" data-close>✕</button><h3>Facebook forma</h3><div id="fbfm"></div>
+    <div class="actions"><button class="btn" id="fbfCancel">Bekor qilish</button><button class="btn primary" id="fbfSave">Saqlash</button></div>`);
+  const back = () => setTimeout(() => openIntegration(d), 0);
+  const persist = () => { const s = intState(d.key); intSave(d.key, { forms: (s?.forms || []).map(f => f.id === draft.id ? draft : f) }); };
+  const body = $('#fbfm', m);
+  const draw = () => {
+    body.innerHTML = `<div class="imod-tabs fbf-tabs">${[['fields', 'Maydonlar mosligi'], ['settings', 'Forma sozlamalari']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-ft="${k}">${l}</button>`).join('')}</div>
+      ${tab === 'fields' ? `<div class="fbf-grid fbf-head"><span title="${esc(draft.name)}">${esc(draft.name)}</span><span></span><span>CRM maydonlari</span></div>
+        ${FB_QUESTIONS.map(([k, l]) => `<div class="fbf-grid"><div class="fbf-q" title="${esc(l)}">${esc(l)}</div><span class="muted">${LI.link(14)}</span>
+          <select data-q="${k}">${FB_TARGETS.map(([v, t]) => `<option value="${v}" ${draft.map[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('')}`
+      : `<div class="fbf-row"><span>Teglar qoʻshish</span><div class="fbf-tags">${draft.tags.map(t => `<span class="chip">${esc(t)} <button data-rmtag="${esc(t)}">×</button></span>`).join('')}<input id="fbTag" placeholder="${draft.tags.length ? '' : 'Teglar qoʻshish'}"></div></div>
+        <div class="fbf-row"><span>Lid bosqichi</span><div class="fbf-stage"><span>Voronka</span><select id="fbStage">${STAGES.filter(([k]) => k !== 'lost').map(([k, l]) => `<option value="${k}" ${draft.stage === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        <div class="fbf-acts"><button class="fbi-link" id="fbTest">${LI.send(14)} Sinov lidi</button><button class="fbi-link danger" id="fbRm">${LI.trash(14)} Formani oʻchirish</button></div>`}`;
+    $$('[data-ft]', body).forEach(b => b.onclick = () => { tab = b.dataset.ft; draw(); });
+    $$('[data-q]', body).forEach(s => s.onchange = () => { draft.map[s.dataset.q] = s.value; });
+    const tagIn = $('#fbTag', body);
+    if (tagIn) {
+      const addTag = () => { const t = tagIn.value.trim().replace(/,$/, ''); if (t && !draft.tags.includes(t)) draft.tags.push(t); tagIn.value = ''; draw(); $('#fbTag', body)?.focus(); };
+      tagIn.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } else if (e.key === 'Backspace' && !tagIn.value && draft.tags.length) { draft.tags.pop(); draw(); $('#fbTag', body)?.focus(); } };
+      tagIn.onblur = () => { if (tagIn.value.trim()) addTag(); };
+    }
+    $$('[data-rmtag]', body).forEach(b => b.onclick = () => { draft.tags = draft.tags.filter(t => t !== b.dataset.rmtag); draw(); });
+    $('#fbStage', body) && ($('#fbStage', body).onchange = e => { draft.stage = e.target.value; });
+    $('#fbTest', body) && ($('#fbTest', body).onclick = () => {
+      persist();
+      // namunaviy javoblar → maydonlar mosligi boʻyicha CRMʼga lid
+      const sample = { full_name: 'Sinov Mijoz', phone_number: '+998 90 000 00 00', email: 'sinov@example.com', city: 'Toshkent', custom_rooms: '2 xonali', custom_budget: '55000' };
+      const lead = { id: uid(), name: '', phone: '', source: 'Facebook', interest: '', budget: 0, stage: draft.stage || 'new', manager: db.managers[0] || '', createdAt: today(), updatedAt: today(), note: '', by: 'Facebook: ' + draft.name, tags: [...draft.tags] };
+      for (const [q, target] of Object.entries(draft.map)) { if (!target) continue; const v = sample[q]; if (target === 'budget') lead.budget = +v || 0; else if (target === 'note') lead.note = [lead.note, v].filter(Boolean).join('; '); else lead[target] = v; }
+      db.leads.unshift(lead); save(); closeModal(); toast('Sinov lidi CRMʼga tushdi'); location.hash = '#/crm';
+    });
+    $('#fbRm', body) && ($('#fbRm', body).onclick = () => { if (!confirm(`"${draft.name}" formasini oʻchirasizmi?`)) return; const s = intState(d.key); intSave(d.key, { forms: (s?.forms || []).filter(f => f.id !== draft.id) }); closeModal(); back(); });
+  };
+  $('#fbfCancel', m).onclick = () => { closeModal(); back(); };
+  $('#fbfSave', m).onclick = () => { persist(); closeModal(); toast('Forma saqlandi'); back(); };
+  draw();
+}
+
 // Orqadagi sahifadagi holat belgilarini modalni yopmasdan yangilash
 function renderIntegrationsQuiet() { const v = VIEW.innerHTML; try { renderIntegrations(); } catch { VIEW.innerHTML = v; } }
 // Modal ichida kichik forma (asosiy oynani yopmaydi)
