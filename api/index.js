@@ -7,8 +7,7 @@
 //   log.json              — platforma jurnali (owner)
 import { get, put, del } from '@vercel/blob';
 import crypto from 'node:crypto';
-import Anthropic from '@anthropic-ai/sdk';
-import PLAN_AI from './plan-ai.json' with { type: 'json' };
+// AI kutubxonasi faqat /api/plan-ai da kerak boʻlganda yuklanadi (sovuq ishga tushish tezroq)
 
 const SECTIONS = ['meta', 'projects', 'leads', 'deals', 'payments', 'materials', 'moves', 'plans'];
 const ROLES = {
@@ -23,26 +22,40 @@ const SESSION_HOURS = 12;
 const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
 const MIN_PW = 8;
 
-/* ---------- Blob ---------- */
-async function readBlob(pathname) {
+/* ---------- Blob + xotira keshi ----------
+   Funksiya nusxasi qayta ishlatilganda (Fluid compute) oʻqilgan fayllar xotirada qoladi.
+   maxAgeMs ichida — umuman soʻrov yoʻq; undan keyin — ETag bilan "oʻzgarganmi?" tekshiruvi (304 → tanasiz, tez). */
+const CACHE = new Map(); // pathname -> { text, etag, at } | { missing: true, at }
+const isNotFound = e => /not ?found/i.test(String(e?.name) + String(e?.message));
+async function readBlob(pathname, maxAgeMs = 0) {
+  const c = CACHE.get(pathname);
+  if (c && Date.now() - c.at < maxAgeMs) return c.missing ? null : c;
   try {
-    const r = await get(pathname, { access: 'private', useCache: false });
-    if (!r || r.statusCode !== 200) return null;
-    return { text: await new Response(r.stream).text(), etag: r.blob.etag };
+    const r = await get(pathname, { access: 'private', useCache: false, ifNoneMatch: c && !c.missing ? c.etag : undefined });
+    if (!r) { CACHE.set(pathname, { missing: true, at: Date.now() }); return null; }
+    if (r.statusCode === 304 && c && !c.missing) { c.at = Date.now(); return c; }
+    if (r.statusCode !== 200) return null;
+    const v = { text: await new Response(r.stream).text(), etag: r.blob.etag, at: Date.now() };
+    if (CACHE.size > 800) CACHE.clear();
+    CACHE.set(pathname, v);
+    return v;
   } catch (e) {
-    if (/not ?found/i.test(String(e?.name) + String(e?.message))) return null;
+    if (isNotFound(e)) { CACHE.set(pathname, { missing: true, at: Date.now() }); return null; }
     throw e;
   }
 }
 async function writeBlob(pathname, text) {
   const r = await put(pathname, text, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'application/json' });
-  return r.etag || String(Date.now());
+  const etag = r.etag || String(Date.now());
+  CACHE.set(pathname, { text, etag, at: Date.now() });
+  return etag;
 }
-async function readJson(pathname, fallback) { const b = await readBlob(pathname); if (!b) return fallback; try { return JSON.parse(b.text); } catch { return fallback; } }
+async function readJson(pathname, fallback, maxAgeMs = 0) { const b = await readBlob(pathname, maxAgeMs); if (!b) return fallback; try { return JSON.parse(b.text); } catch { return fallback; } }
 const secPath = (t, s) => `t/${t}/sections/${s}.json`;
-const loadUsers = () => readJson('users.json', []);
+// Foydalanuvchi/mijoz roʻyxati 5 soniya keshlanadi (bloklash boshqa nusxalarda 5 s ichida kuchga kiradi)
+const loadUsers = () => readJson('users.json', [], 5000);
 const saveUsers = u => writeBlob('users.json', JSON.stringify(u));
-const loadTenants = () => readJson('tenants.json', []);
+const loadTenants = () => readJson('tenants.json', [], 5000);
 const saveTenants = t => writeBlob('tenants.json', JSON.stringify(t));
 const nowTashkent = () => new Date(Date.now() + 5 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
 async function log(s, action, tenant = s?.tenant) {
@@ -119,7 +132,7 @@ const json = (obj, status = 200, headers = {}) => new Response(typeof obj === 's
 const err = (status, msg) => json({ error: msg }, status);
 const publicUser = u => ({ login: u.login, name: u.name, role: u.role, active: !!u.active });
 // Profil (ism, familiya, rasm) — profiles.json: { login: { first, last, name, photo } } (login global noyob)
-const loadProfiles = () => readJson('profiles.json', {});
+const loadProfiles = () => readJson('profiles.json', {}, 5000);
 async function meJson(s, users) {
   const profs = await loadProfiles();
   const p = profs[s.login] || {};
@@ -318,6 +331,32 @@ async function handle(req) {
     return json(`{${secs.map((sec, i) => `"${sec}":${blobs[i]?.text || 'null'}`).join(',')},"_ver":${JSON.stringify(ver)}}`);
   }
 
+  // Bir nechta boʻlimni BITTA soʻrovda saqlash: avval hammasining versiyasi tekshiriladi, keyin parallel yoziladi
+  if (path === '/api/db/batch' && m === 'POST') {
+    const text = await req.text();
+    if (text.length > 6_000_000) return err(413, 'Maʼlumot juda katta');
+    let b; try { b = JSON.parse(text); } catch { return err(400, 'JSON kutilgan'); }
+    const data = b?.sections && typeof b.sections === 'object' ? b.sections : {};
+    const secs = Object.keys(data);
+    if (!secs.length) return json({ ok: true, ver: {} });
+    for (const sec of secs) {
+      if (!SECTIONS.includes(sec)) return err(404, 'Nomaʼlum boʻlim: ' + sec);
+      if (!ROLES[s.role].write.includes(sec)) { await log(s, `RAD ETILDI: ${sec} ga yozish`); return err(403, 'Bu boʻlimni oʻzgartirishga ruxsatingiz yoʻq'); }
+      if (typeof data[sec] !== 'object' || data[sec] === null) return err(400, 'JSON kutilgan');
+    }
+    const curs = await Promise.all(secs.map(sec => readBlob(secPath(T, sec))));
+    const base = b.base || {};
+    const conflicts = secs.filter((sec, i) => base[sec] && base[sec] !== (curs[i]?.etag || '0'));
+    if (conflicts.length) { await log(s, `TOʻQNASHUV: ${conflicts.join(', ')}`); return json({ error: 'Maʼlumotni boshqa xodim oʻzgartirdi', conflicts }, 409); }
+    const pi = secs.indexOf('projects');
+    if (pi >= 0 && s.role !== 'admin' && curs[pi]) {
+      let old = []; try { old = JSON.parse(curs[pi].text); } catch { }
+      if (projSig(old) !== projSig(data.projects)) { await log(s, 'RAD ETILDI: obyekt tuzilmasi/narxini oʻzgartirish'); return err(403, 'Narx va obyekt tuzilmasini faqat administrator oʻzgartiradi'); }
+    }
+    const vers = await Promise.all(secs.map(sec => writeBlob(secPath(T, sec), JSON.stringify(data[sec]))));
+    return json({ ok: true, ver: Object.fromEntries(secs.map((sec, i) => [sec, vers[i]])) });
+  }
+
   if (path.startsWith('/api/db/') && m === 'POST') {
     const sec = path.slice(8);
     if (!SECTIONS.includes(sec)) return err(404, 'Nomaʼlum boʻlim');
@@ -335,7 +374,6 @@ async function handle(req) {
       if (projSig(old) !== projSig(data)) { await log(s, 'RAD ETILDI: obyekt tuzilmasi/narxini oʻzgartirish'); return err(403, 'Narx va obyekt tuzilmasini faqat administrator oʻzgartiradi'); }
     }
     const ver = await writeBlob(secPath(T, sec), text);
-    await log(s, `saqladi: ${sec}`);
     return json({ ok: true, ver });
   }
 
@@ -372,6 +410,7 @@ async function handle(req) {
     if (![...IMG, 'application/pdf'].includes(mt) || !data || data.length > 4.2e6 || !/^[A-Za-z0-9+/=]+$/.test(data)) return err(400, 'Rasm (png, jpg, webp) yoki PDF, 3 MB gacha');
     const src = { type: 'base64', media_type: mt, data };
     const hint = String(b.hint || '').slice(0, 300);
+    const [{ default: Anthropic }, { default: PLAN_AI }] = await Promise.all([import('@anthropic-ai/sdk'), import('./plan-ai.json', { with: { type: 'json' } })]);
     const client = new Anthropic();
     try {
       const r = await client.beta.messages.create({

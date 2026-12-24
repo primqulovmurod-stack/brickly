@@ -74,7 +74,22 @@ const PANEL = location.pathname.replace(/\/+$/, '') === '/admin' ? 'admin' : 'ap
 if (PANEL === 'admin') document.title = 'Brickly — Admin panel';
 async function api(url, opt = {}) {
   const headers = { 'X-Panel': PANEL, ...(opt.body && typeof opt.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) };
-  const r = await fetch(url, { credentials: 'same-origin', ...opt, headers });
+  // Tarmoq uzilishi yoki server vaqtincha xatosida (502–504) GET soʻrovlari 2 marta qayta urinadi; har soʻrov 25 s ichida tugaydi
+  const isGet = !opt.method || opt.method === 'GET';
+  let r;
+  for (let attempt = 0; ; attempt++) {
+    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 25000);
+    try {
+      r = await fetch(url, { credentials: 'same-origin', ...opt, headers, signal: ctrl.signal });
+      clearTimeout(tm);
+      if (isGet && r.status >= 502 && r.status <= 504 && attempt < 2) { await new Promise(x => setTimeout(x, 700 * (attempt + 1))); continue; }
+      break;
+    } catch (e) {
+      clearTimeout(tm);
+      if (isGet && attempt < 2) { await new Promise(x => setTimeout(x, 700 * (attempt + 1))); continue; }
+      throw new Error(e.name === 'AbortError' ? 'Server javob bermadi — internetni tekshiring' : 'Internet aloqasi yoʻq');
+    }
+  }
   let j = null; try { j = await r.json(); } catch { }
   if (r.status === 401 && !url.includes('/api/login') && !url.includes('/api/me')) { showLogin('Sessiya tugadi — qayta kiring'); throw new Error('auth'); }
   if (!r.ok) { const e = new Error(j?.error || 'Server xatosi'); e.status = r.status; throw e; }
@@ -83,7 +98,7 @@ async function api(url, opt = {}) {
 let verMap = {};
 const sectionValue = sec => sec === 'meta' ? { version: 2, company: db.company, managers: db.managers } : db[sec];
 let lastSaved = {};
-let saveTimer, saving = false;
+let saveTimer, saving = false, batchSave = null; // null — hali nomaʼlum, true — server batch'ni biladi, false — bilmaydi
 // projects birinchi: kvartira holati boshqa xodim tomonidan oʻzgargan boʻlsa, shartnoma yozilmaydi
 const SAVE_ORDER = ['projects', 'deals', 'payments', 'leads', 'materials', 'moves', 'plans', 'meta'];
 const hasPending = () => saving || !!saveTimer || SAVE_ORDER.some(sec => perms.write.includes(sec) && db && JSON.stringify(sectionValue(sec)) !== lastSaved[sec]);
@@ -92,10 +107,19 @@ function save() {
   saveTimer = setTimeout(async () => {
     saveTimer = null; saving = true;
     try {
-      for (const sec of SAVE_ORDER) {
-        if (!perms.write.includes(sec)) continue;
-        const s = JSON.stringify(sectionValue(sec));
-        if (s === lastSaved[sec]) continue;
+      const changed = SAVE_ORDER.filter(sec => perms.write.includes(sec))
+        .map(sec => [sec, JSON.stringify(sectionValue(sec))]).filter(([sec, s]) => s !== lastSaved[sec]);
+      // Barcha oʻzgargan boʻlimlar BITTA soʻrovda (Vercel). Localhost serveri buni bilmasa (404) — eski usul.
+      let done = false;
+      if (changed.length && batchSave !== false) {
+        try {
+          const base = Object.fromEntries(changed.map(([sec]) => [sec, verMap[sec] || '']));
+          const r = await api('/api/db/batch', { method: 'POST', body: `{"sections":{${changed.map(([sec, s]) => `"${sec}":${s}`).join(',')}},"base":${JSON.stringify(base)}}` });
+          for (const [sec, s] of changed) { lastSaved[sec] = s; if (r?.ver?.[sec]) verMap[sec] = r.ver[sec]; }
+          batchSave = true; done = true;
+        } catch (e) { if (e.status === 404 && batchSave === null) batchSave = false; else throw e; }
+      }
+      if (!done) for (const [sec, s] of changed) {
         const r = await api('/api/db/' + sec, { method: 'POST', body: s, headers: verMap[sec] ? { 'X-Base-Ver': verMap[sec] } : {} });
         lastSaved[sec] = s; if (r?.ver) verMap[sec] = r.ver;
       }
@@ -132,7 +156,7 @@ setInterval(async () => {
     await loadDb(); softRefresh();
     setSave('Yangilandi ↻');
   } catch { }
-}, 15000);
+}, 30000);
 
 /* ---------- data helpers ---------- */
 function allApts() { const o = []; for (const p of db.projects) for (const b of p.blocks) for (const a of b.apartments) o.push({ p, b, a }); return o; }
@@ -328,7 +352,9 @@ function route() {
   $('#pageTitle').textContent = ROUTES[key][0];
   document.body.classList.add('no-title'); // sahifa sarlavhalari koʻrsatilmaydi
   VIEW.innerHTML = '';
-  ROUTES[key][1](new URLSearchParams(qs || ''));
+  // Sahifa chizishda xato boʻlsa — butun sayt yiqilmasin, faqat shu boʻlimda xabar chiqsin
+  const showErr = e => { console.error(e); VIEW.innerHTML = `<div class="card"><h3>Bu boʻlimni ochishda xato</h3><p class="muted">${esc(e?.message || e)}</p><button class="btn primary" onclick="location.reload()">Sahifani yangilash</button></div>`; };
+  try { const p = ROUTES[key][1](new URLSearchParams(qs || '')); if (p?.catch) p.catch(showErr); } catch (e) { showErr(e); }
 }
 const rerender = () => route();
 
