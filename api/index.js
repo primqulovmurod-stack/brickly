@@ -5,7 +5,7 @@
 //   tenants.json          — mijoz kompaniyalar
 //   t/<tenant>/sections/<boʻlim>.json, t/<tenant>/log.json — mijozning oʻz maʼlumotlari
 //   log.json              — platforma jurnali (owner)
-import { get, put, del } from '@vercel/blob';
+import { get, put, del, list } from '@vercel/blob';
 import crypto from 'node:crypto';
 // AI kutubxonasi faqat /api/plan-ai da kerak boʻlganda yuklanadi (sovuq ishga tushish tezroq)
 
@@ -25,30 +25,63 @@ const MIN_PW = 8;
 /* ---------- Blob + xotira keshi ----------
    Funksiya nusxasi qayta ishlatilganda (Fluid compute) oʻqilgan fayllar xotirada qoladi.
    maxAgeMs ichida — umuman soʻrov yoʻq; undan keyin — ETag bilan "oʻzgarganmi?" tekshiruvi (304 → tanasiz, tez). */
-const CACHE = new Map(); // pathname -> { text, etag, at } | { missing: true, at }
+/* Ikki ombor: eski (Vashington, BLOB_STORE_ID) va yangi (Frankfurt, BLOB_EU_STORE_ID).
+   Yangi omborda "migrated.json" paydo boʻlgach — sayt butunlay Frankfurtga oʻtadi (qaytmaydi). */
+const OLD_STORE = process.env.BLOB_STORE_ID || undefined;
+const NEW_STORE = process.env.BLOB_EU_STORE_ID || undefined;
+let movedToNew = false;
+let STORE = OLD_STORE; // joriy soʻrov uchun faol ombor
+async function pickStore() {
+  if (NEW_STORE && !movedToNew) {
+    try { const r = await get('migrated.json', { access: 'private', useCache: false, storeId: NEW_STORE }); if (r && r.statusCode === 200) movedToNew = true; } catch { /* hali yoʻq */ }
+  }
+  STORE = movedToNew ? NEW_STORE : OLD_STORE;
+}
+const CACHE = new Map(); // "<ombor>|<pathname>" -> { text, etag, at } | { missing: true, at }
+const ck = p => `${STORE || 'default'}|${p}`;
 const isNotFound = e => /not ?found/i.test(String(e?.name) + String(e?.message));
 async function readBlob(pathname, maxAgeMs = 0) {
-  const c = CACHE.get(pathname);
+  const key = ck(pathname);
+  const c = CACHE.get(key);
   if (c && Date.now() - c.at < maxAgeMs) return c.missing ? null : c;
   try {
-    const r = await get(pathname, { access: 'private', useCache: false, ifNoneMatch: c && !c.missing ? c.etag : undefined });
-    if (!r) { CACHE.set(pathname, { missing: true, at: Date.now() }); return null; }
+    const r = await get(pathname, { access: 'private', useCache: false, ifNoneMatch: c && !c.missing ? c.etag : undefined, storeId: STORE });
+    if (!r) { CACHE.set(key, { missing: true, at: Date.now() }); return null; }
     if (r.statusCode === 304 && c && !c.missing) { c.at = Date.now(); return c; }
     if (r.statusCode !== 200) return null;
     const v = { text: await new Response(r.stream).text(), etag: r.blob.etag, at: Date.now() };
     if (CACHE.size > 800) CACHE.clear();
-    CACHE.set(pathname, v);
+    CACHE.set(key, v);
     return v;
   } catch (e) {
-    if (isNotFound(e)) { CACHE.set(pathname, { missing: true, at: Date.now() }); return null; }
+    if (isNotFound(e)) { CACHE.set(key, { missing: true, at: Date.now() }); return null; }
     throw e;
   }
 }
 async function writeBlob(pathname, text) {
-  const r = await put(pathname, text, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'application/json' });
+  const r = await put(pathname, text, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'application/json', storeId: STORE });
   const etag = r.etag || String(Date.now());
-  CACHE.set(pathname, { text, etag, at: Date.now() });
+  CACHE.set(ck(pathname), { text, etag, at: Date.now() });
   return etag;
+}
+// Eski ombordagi barcha fayllarni yangisiga nusxalash (8 tadan parallel)
+async function migrateStores() {
+  let cursor, files = 0, bytes = 0;
+  do {
+    const r = await list({ cursor, limit: 1000, storeId: OLD_STORE });
+    const items = r.blobs.filter(b => b.pathname !== 'migrated.json');
+    for (let i = 0; i < items.length; i += 8) {
+      await Promise.all(items.slice(i, i + 8).map(async b => {
+        const g = await get(b.pathname, { access: 'private', useCache: false, storeId: OLD_STORE });
+        if (!g || g.statusCode !== 200) return;
+        const buf = Buffer.from(await new Response(g.stream).arrayBuffer());
+        await put(b.pathname, buf, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: g.blob.contentType || 'application/octet-stream', storeId: NEW_STORE });
+        files++; bytes += buf.length;
+      }));
+    }
+    cursor = r.hasMore ? r.cursor : undefined;
+  } while (cursor);
+  return { files, bytes };
 }
 async function readJson(pathname, fallback, maxAgeMs = 0) { const b = await readBlob(pathname, maxAgeMs); if (!b) return fallback; try { return JSON.parse(b.text); } catch { return fallback; } }
 const secPath = (t, s) => `t/${t}/sections/${s}.json`;
@@ -162,6 +195,7 @@ function projSig(arr) {
 /* ---------- Router ---------- */
 async function handle(req) {
   if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) return err(500, 'Server sozlanmagan: Vercel Blob ombori ulanmagan');
+  await pickStore();
   await ensureConfig();
   const url = new URL(req.url);
   const path = '/api/' + (url.searchParams.get('__p') ?? url.pathname.replace(/^\/api\/?/, ''));
@@ -305,12 +339,23 @@ async function handle(req) {
       const t = tenants.find(x => x.id === id && !x.deleted); if (!t) return err(404, 'Mijoz topilmadi');
       t.deleted = true; t.active = false;
       await saveTenants(tenants); await saveUsers(users.filter(u => u.tenant !== id));
-      try { await del([...SECTIONS.map(sec => secPath(id, sec)), `t/${id}/log.json`]); } catch { /* fayllar boʻlmasa ham davom etamiz */ }
+      try { await del([...SECTIONS.map(sec => secPath(id, sec)), `t/${id}/log.json`], { storeId: STORE }); } catch { /* fayllar boʻlmasa ham davom etamiz */ }
       await log(s, `mijoz oʻchirildi: ${t.name}`, null);
       return json({ ok: true });
     }
     if (sub === 'log' && m === 'GET') return json((await readJson('log.json', [])).slice(-300).reverse());
     if (sub === 'link' && m === 'GET') return json({ link: ownerLink(req) });
+    if (sub === 'storage' && m === 'GET') return json({ euConnected: !!NEW_STORE, moved: movedToNew, region: movedToNew ? 'Frankfurt (fra1)' : 'Vashington (iad1)' });
+    if (sub === 'migrate' && m === 'POST') {
+      if (!NEW_STORE) return err(400, 'Frankfurt ombori (BLOB_EU_STORE_ID) ulanmagan');
+      if (movedToNew) return json({ ok: true, already: true });
+      const t0 = Date.now();
+      const r = await migrateStores();
+      await put('migrated.json', JSON.stringify({ at: nowTashkent(), ...r }), { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'application/json', storeId: NEW_STORE });
+      movedToNew = true; STORE = NEW_STORE; CACHE.clear();
+      await log(s, `maʼlumotlar Frankfurtga koʻchirildi: ${r.files} fayl, ${Math.round(r.bytes / 1024)} KB, ${Math.round((Date.now() - t0) / 1000)} s`, null);
+      return json({ ok: true, ...r, seconds: Math.round((Date.now() - t0) / 1000) });
+    }
     if (sub === 'link/rotate' && m === 'POST') {
       await rotateOwnerKey();
       await log(s, 'admin havolasi yangilandi (eskisi bekor qilindi)', null);
@@ -388,14 +433,14 @@ async function handle(req) {
     if (!buf.length) return err(400, 'Fayl boʻsh');
     if (buf.length > 4.4e6) return err(413, 'Fayl 4.4 MB dan katta — modelni siqing (meshopt/Draco)');
     const file = crypto.randomBytes(8).toString('hex') + '.' + ext;
-    await put(`t/${T}/uploads/${file}`, buf, { access: 'private', addRandomSuffix: false, contentType: ext === 'glb' ? 'model/gltf-binary' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
+    await put(`t/${T}/uploads/${file}`, buf, { access: 'private', addRandomSuffix: false, contentType: ext === 'glb' ? 'model/gltf-binary' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext), storeId: STORE });
     await log(s, `fayl yukladi: ${file}`);
     return json({ url: '/api/file?f=' + file });
   }
   if (path === '/api/file' && m === 'GET') {
     const f = String(url.searchParams.get('f') || '');
     if (!/^[a-f0-9]{16}\.(png|jpe?g|webp|glb)$/.test(f)) return err(404, 'Topilmadi');
-    const r = await get(`t/${T}/uploads/${f}`, { access: 'private' }).catch(() => null);
+    const r = await get(`t/${T}/uploads/${f}`, { access: 'private', storeId: STORE }).catch(() => null);
     if (!r || r.statusCode !== 200) return err(404, 'Topilmadi');
     return new Response(r.stream, { headers: { 'Content-Type': r.blob.contentType || 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable' } });
   }

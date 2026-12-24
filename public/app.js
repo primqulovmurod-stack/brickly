@@ -78,7 +78,7 @@ async function api(url, opt = {}) {
   const isGet = !opt.method || opt.method === 'GET';
   let r;
   for (let attempt = 0; ; attempt++) {
-    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 25000);
+    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), opt.timeout || 25000);
     try {
       r = await fetch(url, { credentials: 'same-origin', ...opt, headers, signal: ctrl.signal });
       clearTimeout(tm);
@@ -1701,14 +1701,20 @@ function credsModal(title, company, login, password) {
 }
 async function renderAdmin() {
   VIEW.innerHTML = '<div class="muted">Yuklanmoqda…</div>';
-  let tenants = [], log = [], link = '';
-  try { [tenants, log, { link }] = await Promise.all([api('/api/owner/tenants'), api('/api/owner/log'), api('/api/owner/link')]); }
+  let tenants = [], log = [], link = '', storage = {};
+  try { [tenants, log, { link }, storage] = await Promise.all([api('/api/owner/tenants'), api('/api/owner/log'), api('/api/owner/link'), api('/api/owner/storage').catch(() => ({}))]); }
   catch (e) { VIEW.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
   const q = (renderAdmin.q || '').toLowerCase();
   const list = tenants.filter(t => !q || (t.name + ' ' + t.adminLogin + ' ' + t.note).toLowerCase().includes(q))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const totalUsers = tenants.reduce((s, t) => s + t.users, 0);
   VIEW.innerHTML = `
+  ${storage.euConnected && !storage.moved ? `<div class="card" style="margin-bottom:16px;border-color:#fdba74;background:#fff7ed">
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+      <div><h3 style="margin:0">Maʼlumotlarni Frankfurtga koʻchirish</h3>
+        <div class="muted" style="font-size:13px;margin-top:4px">Hozir maʼlumotlar Vashingtonda (AQSh). Frankfurtga koʻchirilsa, Oʻzbekistondan sayt ~2 barobar tezlashadi. Nusxalash ~1 daqiqa — shu vaqt ichida saytda oʻzgartirish kiritmang. Eski nusxa zaxira sifatida qoladi.</div></div>
+      <button class="btn primary" id="migrateBtn">Frankfurtga koʻchirish</button>
+    </div></div>` : storage.moved ? `<div class="muted" style="margin:-4px 0 12px;font-size:12px">Maʼlumotlar joylashuvi: <b>${esc(storage.region)}</b> ✓</div>` : ''}
   <div class="card" style="margin-bottom:16px">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
       <div><h3 style="margin:0">Sizning admin havolangiz</h3>
@@ -1749,6 +1755,15 @@ async function renderAdmin() {
       return `<tr><td style="white-space:nowrap">${esc(t)}</td><td>${esc(lg)}</td><td style="${/xato|notoʻgʻri/.test(act) ? 'color:var(--sold)' : ''}">${esc(act)}</td></tr>`; }).join('') || '<tr><td colspan=3 class="muted">Boʻsh</td></tr>'}</table>
   </div>`;
   const byId = id => tenants.find(t => t.id === id);
+  $('#migrateBtn') && ($('#migrateBtn').onclick = async () => {
+    if (!confirm('Barcha maʼlumotlar Frankfurtga nusxalanadi va sayt yangi omborga oʻtadi. Davom etilsinmi?')) return;
+    const b = $('#migrateBtn'); b.disabled = true; b.textContent = 'Koʻchirilmoqda… (1 daqiqagacha)';
+    try {
+      const r = await api('/api/owner/migrate', { method: 'POST', timeout: 175000 });
+      toast(r.already ? 'Allaqachon koʻchirilgan' : `Tayyor: ${r.files} ta fayl ${r.seconds} s da koʻchirildi`);
+      rerender();
+    } catch (e) { b.disabled = false; b.textContent = 'Frankfurtga koʻchirish'; toast('Xato: ' + e.message); }
+  });
   $('#copyLink').onclick = async () => { try { await navigator.clipboard.writeText($('#ownerLink').value); toast('Havola nusxalandi — xavfsiz joyda saqlang'); } catch { $('#ownerLink').select(); toast('Belgilandi — Ctrl+C bosing'); } };
   $('#rotLink').onclick = async () => {
     if (!confirm('Yangi admin havolasi yaratilsinmi? Eski havola darhol ishlamay qoladi (masalan, u tarqalib ketgan boʻlsa).')) return;
