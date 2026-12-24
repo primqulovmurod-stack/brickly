@@ -1724,7 +1724,7 @@ const intState = key => db.integrations.find(x => x.key === key) || null;
 const intBadge = st => st?.enabled ? '<span class="badge b-free">Ulangan</span>' : '<span class="badge int-off">Ulanmagan</span>';
 function renderIntegrations() {
   const card = d => { const st = intState(d.key); return `<button class="int-card" data-int="${d.key}">${INT_LOGO[d.key]}
-      <span class="int-txt"><b>${d.name}</b><small>${esc(d.desc)}</small></span>${st?.enabled ? '<span class="int-dot" title="Ulangan"></span>' : ''}<span class="int-chev">›</span></button>`; };
+      <span class="int-txt"><b>${d.name}</b><small>${esc(d.desc)}</small></span>${st?.enabled && d.key !== 'telegram' ? '<span class="int-dot" title="Ulangan"></span>' : ''}<span class="int-chev">›</span></button>`; };
   const row = d => { const st = intState(d.key); return `<div class="int-row">${INT_LOGO[d.key]}
       <span class="int-txt"><b>${d.name}</b><small>${esc(d.desc)}</small></span><span class="sp"></span>
       ${intBadge(st)}<span class="muted int-maker">Ishlab chiqaruvchi: ${esc(d.maker)}</span>

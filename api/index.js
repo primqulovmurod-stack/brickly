@@ -425,15 +425,19 @@ async function handle(req) {
 
   if (path === '/api/legacy' && m === 'GET') return json('null');
 
-  // Telegram shaxsiy akkaunt (Ilm Town TelegramSection oqimi). Kalitlar: TELEGRAM_API_ID / TELEGRAM_API_HASH (my.telegram.org).
-  // Haqiqiy MTProto ulanish (QR / kod / 2FA) keyingi bosqichda qoʻshiladi.
-  if (path === '/api/telegram/auth') {
-    const configured = !!(process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_HASH);
-    if (m === 'GET') return json({ configured, account: null });
-    const b = await body(req);
-    if (b.step === 'cancel') return json({ ok: true });
-    if (!configured) return err(503, 'Server sozlanmagan (TELEGRAM_API_ID / API_HASH)');
-    return err(501, 'Telegram ulanishi keyingi bosqichda yoqiladi');
+  // Telegram shaxsiy akkaunt (Ilm Town TelegramSection oqimi): QR / telefon → kod → 2FA → chiqish.
+  // Kalitlar: TELEGRAM_API_ID / TELEGRAM_API_HASH (my.telegram.org). Sessiya shifrlangan holda t/<mijoz>/tg/<login>.json da.
+  if (path === '/api/telegram/auth' && (m === 'GET' || m === 'POST')) {
+    const { telegramAuth } = await import('../lib/telegram.js');
+    const p = `t/${T}/tg/${s.login}.json`;
+    const store = {
+      get: () => readJson(p, null),
+      put: a => writeBlob(p, JSON.stringify(a)),
+      del: async () => { try { await del([p], { storeId: STORE }); } catch { } CACHE.delete(ck(p)); },
+    };
+    const r = await telegramAuth({ method: m, body: m === 'POST' ? await body(req) : {}, store, secret: SECRET });
+    if (m === 'POST' && r.status === 200 && r.body?.next === 'done') await log(s, 'Telegram akkaunt ulandi');
+    return json(r.body, r.status);
   }
 
   // Fayl yuklash (3D mebel .glb, rasmlar) — maxfiy Blob, mijozning oʻz papkasida, faqat oʻz xodimlari oʻqiydi
