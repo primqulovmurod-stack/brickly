@@ -367,7 +367,7 @@ try {
         else { SendErr $ctx 404 'Topilmadi' }
       }
       else {
-        if ($path -eq '/') { $path = '/index.html' }
+        if ($path -eq '/' -or $path -eq '/admin') { $path = '/index.html' }
         SendFile $ctx $pub $path
       }
     }

@@ -5,6 +5,10 @@
     {
       "source": "/api/:path*",
       "destination": "/api/index?__p=:path*"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
     }
   ],
   "headers": [

@@ -69,8 +69,11 @@ function genPw(n = 12) {
 const can = a => !!me && (ROLE_CAN[me.role]?.includes('*') || ROLE_CAN[me.role]?.includes(a));
 const isAdmin = () => me?.role === 'admin';
 const roleBadge = r => `<span class="badge role-${r}">${ROLE_NAMES[r] || r}</span>`;
+// Ikki panel: /admin — platforma egasi (Admin panel), / — mijozlar (foydalanuvchi paneli). Sessiyalar alohida.
+const PANEL = location.pathname.replace(/\/+$/, '') === '/admin' ? 'admin' : 'app';
+if (PANEL === 'admin') document.title = 'Brickly — Admin panel';
 async function api(url, opt = {}) {
-  const headers = { ...(opt.body && typeof opt.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) };
+  const headers = { 'X-Panel': PANEL, ...(opt.body && typeof opt.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) };
   const r = await fetch(url, { credentials: 'same-origin', ...opt, headers });
   let j = null; try { j = await r.json(); } catch { }
   if (r.status === 401 && !url.includes('/api/login') && !url.includes('/api/me')) { showLogin('Sessiya tugadi — qayta kiring'); throw new Error('auth'); }
@@ -1683,7 +1686,7 @@ async function renderAdmin() {
   <div class="card" style="margin-bottom:16px">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
       <div><h3 style="margin:0">Sizning admin havolangiz</h3>
-        <div class="muted" style="font-size:13px;margin-top:4px">Shu havolani bosganda login va parolsiz Admin panelga kirasiz. <b>Hech kimga bermang</b> — havolasi bor odam hamma mijozlarni boshqara oladi. Brauzerda “Zakladka”ga saqlab qoʻying.</div></div>
+        <div class="muted" style="font-size:13px;margin-top:4px">Admin panel: <b>${esc(location.origin)}/admin</b> · Mijozlar paneli: <b><a href="/" target="_blank">${esc(location.origin)}</a></b><br>Shu havolani bosganda login va parolsiz Admin panelga kirasiz. <b>Hech kimga bermang</b> — havolasi bor odam hamma mijozlarni boshqara oladi. Brauzerda “Zakladka”ga saqlab qoʻying.</div></div>
       <div style="display:flex;gap:8px"><button class="btn primary" id="copyLink">📋 Nusxa olish</button><button class="btn danger" id="rotLink">↻ Yangi havola</button></div>
     </div>
     <input id="ownerLink" readonly value="${esc(link)}" style="width:100%;margin-top:12px;font-family:monospace;font-size:12px" onfocus="this.select()">
@@ -1775,7 +1778,17 @@ function authCard(inner) {
   a.classList.add('open'); return a;
 }
 let demoMode = false, setupNeedCode = false;
+// Admin panel (/admin) parol formasi koʻrsatmaydi — unga faqat maxfiy admin havolasi orqali kiriladi
+function showAdminGate(msg) {
+  me = null; closeModal(); closeDrawer();
+  authCard(`<h2>Admin panel</h2>
+    <div class="muted">Bu sahifaga faqat platforma egasining <b>maxfiy admin havolasi</b> orqali kiriladi. Havolani zakladkadan oching.</div>
+    ${msg ? `<div class="auth-err" style="margin-top:12px">${esc(msg)}</div>` : ''}
+    <div class="readonly-note" style="margin-top:16px">Havolani yoʻqotdingizmi? Vercel → brickly → Logs sahifasida “BRICKLY ADMIN LINK” qatorini toping.</div>
+    <a class="btn" href="/" style="margin-top:8px;justify-content:center;display:flex">Foydalanuvchi paneliga oʻtish →</a>`);
+}
 function showLogin(msg) {
+  if (PANEL === 'admin') return showAdminGate(msg);
   me = null; closeModal(); closeDrawer();
   const req = demoMode ? '' : 'required';
   const a = authCard(`<h2>Tizimga kirish</h2><div class="muted">Quruvchilar uchun umumiy yechim</div>
@@ -1859,7 +1872,8 @@ async function init() {
   let r = null;
   try { r = await api('/api/me'); } catch { authCard('<h2>Server bilan aloqa yoʻq</h2><p class="muted">server.ps1 ishga tushirilganini tekshiring.</p>'); return; }
   demoMode = !!r.demo; setupNeedCode = !!r.needCode;
-  if (r.setup) showSetup(); else if (!r.user) showLogin(); else await start(r);
+  if (PANEL === 'admin') { if (r.user?.role === 'owner') await start(r); else showAdminGate(r.user ? 'Bu hisob platforma egasi emas.' : ''); }
+  else if (r.setup) showSetup(); else if (!r.user || r.user.role === 'owner') showLogin(); else await start(r);
   applyLang();
 }
 init();

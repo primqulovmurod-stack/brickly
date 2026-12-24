@@ -84,18 +84,24 @@ const newSalt = () => crypto.randomBytes(16).toString('base64');
 const setPw = (u, pw) => { u.salt = newSalt(); u.hash = hashPw(pw, u.salt); };
 const sign = data => crypto.createHmac('sha256', SECRET).update(data).digest('base64url');
 const eq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+// Ikki panel — ikki alohida sessiya cookie'si: admin panel (/admin) → "bsadm" (faqat owner),
+// foydalanuvchi paneli (/) → "bsid" (mijoz xodimlari). Frontend qaysi paneldaligini X-Panel sarlavhasida yuboradi.
+const cookieName = u => (u.role === 'owner' ? 'bsadm' : 'bsid');
+const panelCookie = req => (req.headers.get('x-panel') === 'admin' ? 'bsadm' : 'bsid');
 function makeCookie(u, hours = SESSION_HOURS) {
   const payload = Buffer.from(JSON.stringify({ login: u.login, role: u.role, tenant: u.tenant || null, k: u.role === 'owner' ? OWNER_KEY.slice(0, 8) : undefined, exp: Date.now() + hours * 3600e3 })).toString('base64url');
-  return `bsid=${payload}.${sign(payload)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${hours * 3600}`;
+  return `${cookieName(u)}=${payload}.${sign(payload)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${hours * 3600}`;
 }
-const CLEAR_COOKIE = 'bsid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
+const clearCookie = req => `${panelCookie(req)}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 async function getSession(req, users, tenants) {
-  const m = /(?:^|;\s*)bsid=([^;]+)/.exec(req.headers.get('cookie') || '');
+  const name = panelCookie(req);
+  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.get('cookie') || '');
   if (!m) return null;
   const [payload, sig] = m[1].split('.');
   if (!payload || !sig || !eq(sign(payload), sig)) return null;
   let s; try { s = JSON.parse(Buffer.from(payload, 'base64url').toString()); } catch { return null; }
   if (!(s.exp > Date.now()) || !ROLES[s.role]) return null;
+  if ((s.role === 'owner') !== (name === 'bsadm')) return null; // owner faqat admin panelda, xodimlar faqat foydalanuvchi panelida
   // Admin havolasi yangilansa — eski havola orqali ochilgan barcha egasi sessiyalari bekor
   if (s.role === 'owner' && s.k !== OWNER_KEY.slice(0, 8)) return null;
   // foydalanuvchi yoki mijoz oʻchirilgan / bloklangan / roli oʻzgargan boʻlsa sessiya bekor
@@ -170,7 +176,7 @@ async function handle(req) {
     if (!u) { u = { login: 'owner', name: 'Platforma egasi', role: 'owner', tenant: null, active: true, createdAt: nowTashkent() }; await saveUsers([...users, u]); }
     if (!u.active) { u.active = true; await saveUsers(users); }
     await log(u, 'admin havolasi orqali kirdi', null);
-    return new Response(null, { status: 302, headers: { Location: '/#/admin', 'Set-Cookie': makeCookie(u, 24 * 30), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+    return new Response(null, { status: 302, headers: { Location: '/admin', 'Set-Cookie': makeCookie(u, 24 * 30), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
 
   if (path === '/api/setup' && m === 'POST') {
@@ -189,7 +195,7 @@ async function handle(req) {
   if (path === '/api/login' && m === 'POST') {
     const b = await body(req);
     const key = String(b.login || '').trim().toLowerCase();
-    const u = users.find(x => x.login === key);
+    const u = users.find(x => x.login === key && x.role !== 'owner'); // owner parol bilan emas, faqat admin havolasi orqali kiradi
     if (u && u.hash && u.salt && eq(hashPw(b.password || '', u.salt), u.hash)) {
       if (!u.active) { await slow(400); return err(403, 'Hisobingiz bloklangan. Administratorga murojaat qiling.'); }
       const t = u.tenant ? tenants.find(x => x.id === u.tenant) : null;
@@ -203,11 +209,11 @@ async function handle(req) {
   }
 
   const s = await getSession(req, users, tenants);
-  if (!s) return json({ error: 'Avval tizimga kiring' }, 401, { 'Set-Cookie': CLEAR_COOKIE });
+  if (!s) return json({ error: 'Avval tizimga kiring' }, 401, { 'Set-Cookie': clearCookie(req) });
 
   if (path === '/api/logout' && m === 'POST') {
     await log(s, 'logout');
-    return json({ ok: true }, 200, { 'Set-Cookie': CLEAR_COOKIE });
+    return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(req) });
   }
 
   if (path === '/api/password' && m === 'POST') {
