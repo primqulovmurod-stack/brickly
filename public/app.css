@@ -882,3 +882,8 @@ html[data-theme="dark"] .pill-seg button.on{background:#262b36}
 .fb-form{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-weight:600;font-size:13.5px}
 .fb-ad{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px}
 @media (max-width:860px){.imod-split{grid-template-columns:1fr}.imod-left{border-right:0;padding-right:0;border-bottom:1px solid var(--line);padding-bottom:14px;flex-direction:row;flex-wrap:wrap;align-items:center}.fb-tools{grid-template-columns:1fr 1fr}}
+
+/* Tungi rejimda yorug' fonlar ustiga to'q parda — shisha panellar va matn aniq ko'rinsin */
+html[data-theme="dark"] body.has-bg{background-image:linear-gradient(rgba(8,10,14,.78),rgba(8,10,14,.78)),var(--app-img)}
+html[data-theme="dark"] body.has-bg.bg-photo{background-image:linear-gradient(rgba(8,10,14,.45),rgba(8,10,14,.45)),var(--app-img)}
+html[data-theme="dark"] body.glass .readonly-note{background:rgba(255,255,255,.05);border:1px solid var(--glass-line);color:var(--ink2)}
