@@ -334,12 +334,13 @@ function formModal(title, fields, onSubmit, opt = {}) {
 /* ---------- router ---------- */
 const A = ['admin'], ALL = ['admin', 'menejer', 'kassir', 'omborchi'];
 const ROUTES = {
-  dashboard: ['Dashboard', renderDashboard, A], projects: ['Obyektlar', renderProjects, A],
+  dashboard: ['Dashboard', renderDashboard, A], sotuv: ['Sotuv hisoboti', renderSotuv, A], projects: ['Obyektlar', renderProjects, A],
   shaxmatka: ['Shaxmatka', renderShaxmatka, ['admin', 'menejer', 'kassir']], view3d: ['3D bino', render3D, ALL],
   crm: ['CRM · Lidlar', renderCRM, ['admin', 'menejer']], lead: ['CRM · Lid kartasi', renderLead, ['admin', 'menejer']],
   deals: ['Shartnomalar va toʻlovlar', renderDeals, ['admin', 'menejer', 'kassir']], warehouse: ['Ombor', renderWarehouse, ['admin', 'omborchi']],
   users: ['Xodimlar va faoliyat', renderUsers, A],
   integrations: ['Integratsiyalar', renderIntegrations, A],
+  inbox: ['Inbox', renderInbox, ['admin', 'menejer']],
   admin: ['Admin panel — mijozlar', renderAdmin, ['owner']],
 };
 const HOME = { owner: 'admin', admin: 'dashboard', menejer: 'shaxmatka', kassir: 'deals', omborchi: 'warehouse' };
@@ -360,33 +361,428 @@ function route() {
 const rerender = () => route();
 
 /* ================= DASHBOARD ================= */
+// Dashboard holati: tab, davr (7/30/90 kun yoki aniq sana oraligʻi), obyekt/menejer filtri
+// p — davr: '7' | '30' | '90' | 'today' | 'yesterday' | 'month' | 'lastMonth'; from/to — aniq oraliq
+const dash = { p: '30', from: '', to: '', project: 'all', manager: 'all', scope: 'all', repView: 'staff' };
+const PRESETS = { dashboard: [['7', '7 kun'], ['30', '30 kun'], ['90', '90 kun']], sotuv: [['7', '7 kun'], ['30', '30 kun'], ['month', 'Bu oy'], ['lastMonth', 'Oʻtgan oy']] };
+const fmtDM = s => { const d = parseD(s); return `${d.getDate()} ${MONTHS[d.getMonth()].toLowerCase()}`; };
+function dashRange() {
+  const t = today(), m1 = t.slice(0, 8) + '01';
+  if (dash.from && dash.to) return [dash.from, dash.to];
+  if (dash.p === 'today') return [t, t];
+  if (dash.p === 'yesterday') { const y = addDays(t, -1); return [y, y]; }
+  if (dash.p === 'month') return [m1, t];
+  if (dash.p === 'lastMonth') { const s = addMonths(m1, -1); return [s, addDays(m1, -1)]; }
+  return [addDays(t, -(+dash.p - 1)), t];
+}
+const BELL = '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
+
+function dashNotifs() {
+  const t = today(), o = [];
+  for (const d of db.deals) { const st = dealStats(d); if (st.overdue > 0) o.push({ k: 'r', t: `${d.client} — qarz ${money(st.overdue)}`, s: `${d.no} · ${st.days} kun kechikdi`, deal: d.id }); }
+  for (const l of db.leads) { const f = leadFlag(l); if (l.stage === 'new' || f === 'late') o.push({ k: f === 'late' ? 'w' : 'b', t: `${l.name || 'Nomsiz lid'}${f === 'late' ? ' — vazifa muddati oʻtdi' : ' — yangi lid'}`, s: `${l.source || ''} · ${fmtD((l.createdAt || t).slice(0, 10))}`, lead: l.id }); }
+  for (const m of db.materials) if (m.qty < m.minQty) o.push({ k: 'w', t: `${m.name} — omborda kam`, s: `${m.qty} / ${m.minQty} ${m.unit}`, href: '#/warehouse' });
+  return o;
+}
+
+function dashHeader(page = 'dashboard') {
+  const sales = page === 'sotuv';
+  const [from, to] = dashRange();
+  const nf = (dash.project !== 'all') + (dash.manager !== 'all');
+  const notifs = dashNotifs(), nn = notifs.length;
+  const scopes = [['all', 'Hammasi'], ['leads', 'Lidlar'], ['deals', 'Shartnomalar']];
+  return `
+  <div class="dash-top">
+    <div class="crm-searchbar dash-search">${SVG(ICO.search, 17)}<input id="dq" placeholder="Mijoz, shartnoma yoki lidni qidirish…" autocomplete="off">
+      <button class="fbtn ${dash.scope !== 'all' ? 'on' : ''}" id="dqF" type="button">${SVG(ICO.filter, 15)} Filtr${dash.scope !== 'all' ? '<b>1</b>' : ''}</button>
+      <div class="fpop dpop-sm" id="dqPop"><div class="fstat-h">Qayerdan qidirish</div>
+        ${scopes.map(([k, l]) => `<label class="dradio"><input type="radio" name="dqs" value="${k}" ${dash.scope === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+      <div class="dres" id="dRes"></div>
+    </div>
+    <span class="sp"></span>
+    <div class="bell-wrap"><button class="bell" id="bellBtn" title="Bildirishnomalar">${SVG(BELL, 18)}${nn ? `<b>${nn > 99 ? '99+' : nn}</b>` : ''}</button>
+      <div class="fpop bellpop" id="bellPop"><div class="fstat-h">Bildirishnomalar · ${nn}</div>
+        <div class="blist">${notifs.slice(0, 40).map((n, i) => `<button class="bitem" data-ni="${i}"><span class="bdot ${n.k}"></span><span><b>${esc(n.t)}</b><small>${esc(n.s)}</small></span></button>`).join('') || '<div class="muted" style="padding:8px">Yangi bildirishnoma yoʻq</div>'}</div></div>
+    </div>
+  </div>
+  <div class="dash-head">
+    <div><h1>${sales ? 'Sotuv hisoboti' : 'Asosiy Dashboard'}</h1>
+      <p class="muted">${sales ? `Lidlar, voronka, menejerlar va shartnomalar natijasi · ${fmtDM(from)} – ${fmtDM(to)}` : 'Kim keldi, qayerdan keldi, voronka va sotuvlar — hammasi bir joyda'}</p></div>
+    <div class="dash-ctrl">
+      <div class="dseg">${PRESETS[page].map(([k, l]) => `<button data-days="${k}" class="${!dash.from && dash.p === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="dwrap"><button class="dbtn drange ${dash.from ? 'on' : ''}" id="drBtn">${SVG(ICO.cal, 15)} ${fmtDM(from)} – ${fmtDM(to)}</button>
+        <div class="fpop dpop-r cal-pop" id="drPop"><div id="drCal" data-from="${from}" data-to="${to}"></div>
+          ${dash.from ? '<button class="btn sm ghost cal-clear" id="drX" type="button">Tozalash</button>' : ''}</div></div>
+      <div class="dwrap"><button class="dbtn ${nf ? 'on' : ''}" id="dfBtn">${SVG(ICO.filter, 15)} Filtr${nf ? `<b>${nf}</b>` : ''}</button>
+        <div class="fpop dpop-r" id="dfPop">
+          <label>Obyekt<select id="dfP"><option value="all">Barcha obyektlar</option>${db.projects.map(p => `<option value="${p.id}" ${dash.project === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+          <label>Menejer<select id="dfM"><option value="all">Barcha menejerlar</option>${(db.managers || []).map(m => `<option value="${esc(m)}" ${dash.manager === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+          ${nf ? '<button class="btn sm ghost" id="dfX" type="button">Filtrni tozalash</button>' : ''}</div></div>
+    </div>
+  </div>`;
+}
+
+/* Sana oraligʻi kalendari: oy boʻyicha oʻtish, 1-bosish — boshlanish, 2-bosish — tugash (darhol qoʻllanadi).
+   Oraliq lenta bilan, chetki kunlar toʻq sariq; kelajakdagi kunlar tanlanmaydi. */
+function calRange(el, onPick) {
+  if (!el) return;
+  const t = today();
+  let a = el.dataset.from || '', b = el.dataset.to || '', hover = '';
+  let view = (b || t).slice(0, 7);
+  const draw = () => {
+    const [y, mo] = view.split('-').map(Number);
+    const first = new Date(y, mo - 1, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7)); // dushanbadan
+    const lo = b ? a : (hover && a ? (hover < a ? hover : a) : a), hi = b ? b : (hover && a ? (hover < a ? a : hover) : a);
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      const s = ymd(d), out = d.getMonth() !== mo - 1, fut = s > t;
+      const inR = lo && hi && s >= lo && s <= hi, edge = s === lo || s === hi;
+      const cls = ['cal-d', out && 'out', fut && 'fut', inR && 'in', edge && lo && 'edge', inR && s === lo && 'lo', inR && s === hi && 'hi', s === t && 'tod'].filter(Boolean).join(' ');
+      cells += `<button type="button" class="${cls}" data-d="${s}" ${fut ? 'disabled' : ''}><span>${d.getDate()}</span></button>`;
+    }
+    const nextOk = view < t.slice(0, 7);
+    el.innerHTML = `<div class="cal-h"><button type="button" class="cal-nav" data-m="-1">‹</button><b>${MONTHS_FULL[mo - 1]} ${y}</b><button type="button" class="cal-nav" data-m="1" ${nextOk ? '' : 'disabled'}>›</button></div>
+      <div class="cal-w">${['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'].map(w => `<span>${w}</span>`).join('')}</div>
+      <div class="cal-g">${cells}</div><div class="cal-hint">${a && !b ? 'Endi tugash kunini bosing' : 'Boshlanish va tugash kunini bosing'}</div>`;
+    $$('[data-m]', el).forEach(btn => btn.onclick = e => { e.stopPropagation(); view = addMonths(view + '-01', +btn.dataset.m).slice(0, 7); draw(); });
+    $$('[data-d]', el).forEach(btn => {
+      btn.onclick = e => { e.stopPropagation(); const s = btn.dataset.d; if (!a || b) { a = s; b = ''; hover = ''; draw(); } else { let f = a, z = s; if (z < f) [f, z] = [z, f]; a = f; b = z; draw(); onPick(f, z); } };
+      btn.onmouseenter = () => { if (a && !b && hover !== btn.dataset.d) { hover = btn.dataset.d; draw(); } };
+    });
+  };
+  draw();
+}
+
+function dashBind() {
+  const pops = ['#dqPop', '#bellPop', '#drPop', '#dfPop'].map(s => $(s));
+  const closeAll = except => pops.forEach(p => p !== except && p.classList.remove('open'));
+  const tog = (btn, pop) => { $(btn).onclick = e => { e.stopPropagation(); closeAll(pop); pop.classList.toggle('open'); }; pop.onclick = e => e.stopPropagation(); };
+  tog('#dqF', pops[0]); tog('#bellBtn', pops[1]); tog('#drBtn', pops[2]); tog('#dfBtn', pops[3]);
+  const res = $('#dRes');
+  const onDoc = () => { closeAll(); res.classList.remove('open'); };
+  document.addEventListener('click', onDoc);
+  cleanup = () => document.removeEventListener('click', onDoc);
+  // qidiruv — natijalar joyida yangilanadi (fokus yoʻqolmaydi)
+  const runQ = () => {
+    const q = $('#dq').value.trim().toLowerCase();
+    if (!q) { res.classList.remove('open'); return; }
+    const L = dash.scope === 'deals' ? [] : db.leads.filter(l => (l.name + ' ' + l.phone).toLowerCase().includes(q)).slice(0, 6);
+    const D = dash.scope === 'leads' ? [] : db.deals.filter(d => (d.client + ' ' + d.no + ' ' + d.phone).toLowerCase().includes(q)).slice(0, 6);
+    res.innerHTML = (L.length ? `<div class="fstat-h">Lidlar</div>${L.map(l => `<button class="bitem" data-rl="${l.id}"><span class="bdot b"></span><span><b>${esc(l.name || 'Nomsiz lid')}</b><small>${esc(l.phone)} · ${esc(STAGES.find(s => s[0] === l.stage)?.[1] || '')}</small></span></button>`).join('')}` : '')
+      + (D.length ? `<div class="fstat-h">Shartnomalar</div>${D.map(d => `<button class="bitem" data-rd="${d.id}"><span class="bdot g"></span><span><b>${esc(d.client)}</b><small>${d.no} · ${money(d.total)}</small></span></button>`).join('')}` : '')
+      || '<div class="muted" style="padding:10px">Hech narsa topilmadi</div>';
+    res.classList.add('open');
+    $$('[data-rl]', res).forEach(b => b.onclick = () => { location.hash = '#/lead?id=' + b.dataset.rl; });
+    $$('[data-rd]', res).forEach(b => b.onclick = () => openDeal(b.dataset.rd));
+  };
+  $('#dq').oninput = runQ; $('#dq').onfocus = runQ; $('#dq').onclick = e => e.stopPropagation(); res.onclick = e => e.stopPropagation();
+  $$('[name=dqs]').forEach(r => r.onchange = () => { dash.scope = r.value; const b = $('#dqF'); b.classList.toggle('on', dash.scope !== 'all'); b.innerHTML = `${SVG(ICO.filter, 15)} Filtr${dash.scope !== 'all' ? '<b>1</b>' : ''}`; runQ(); });
+  const notifs = dashNotifs();
+  $$('[data-ni]').forEach(b => b.onclick = () => { const n = notifs[+b.dataset.ni]; closeAll(); if (n.deal) openDeal(n.deal); else if (n.lead) location.hash = '#/lead?id=' + n.lead; else if (n.href) location.hash = n.href; });
+  $$('[data-days]').forEach(b => b.onclick = () => { dash.p = b.dataset.days; dash.from = dash.to = ''; rerender(); });
+  calRange($('#drCal'), (f, t) => { dash.from = f; dash.to = t; rerender(); });
+  if ($('#drX')) $('#drX').onclick = () => { dash.from = dash.to = ''; rerender(); };
+  const reopen = () => { rerender(); $('#dfPop')?.classList.add('open'); };
+  $('#dfP').onchange = e => { dash.project = e.target.value; reopen(); };
+  $('#dfM').onchange = e => { dash.manager = e.target.value; reopen(); };
+  if ($('#dfX')) $('#dfX').onclick = () => { dash.project = dash.manager = 'all'; rerender(); };
+  $$('[data-deal]').forEach(r => r.onclick = () => openDeal(r.dataset.deal));
+}
+
+function dashData() {
+  const [from, to] = dashRange();
+  const filtered = dash.project !== 'all' || dash.manager !== 'all';
+  const deals = db.deals.filter(d => (dash.project === 'all' || d.projectId === dash.project) && (dash.manager === 'all' || d.manager === dash.manager));
+  const ids = new Set(deals.map(d => d.id));
+  const pays = filtered ? db.payments.filter(p => ids.has(p.dealId)) : db.payments;
+  const apts = allApts().filter(x => dash.project === 'all' || x.p.id === dash.project);
+  const leads = db.leads.filter(l => dash.manager === 'all' || l.manager === dash.manager);
+  const inR = s => { const d = String(s || '').slice(0, 10); return d >= from && d <= to; };
+  return { from, to, deals, pays, apts, leads, inR };
+}
+
 function renderDashboard() {
+  // Asosiy sahifada "Bugun/Bu oy" kabi davr tugmasi yoʻq — 30 kunga qaytamiz (sana oraligʻi saqlanadi)
+  if (!PRESETS.dashboard.some(([k]) => k === dash.p) && !dash.from) dash.p = '30';
+  const F = dashData();
+  VIEW.innerHTML = `<div class="dash">${dashHeader()}<div class="dash-body">${dashMain(F)}</div></div>`;
+  dashBind();
+}
+function renderSotuv() {
+  // "Bugun/Kecha" tugmalari olib tashlangan — eski tanlov qolgan boʻlsa 30 kunga qaytamiz
+  if (!PRESETS.sotuv.some(([k]) => k === dash.p) && !dash.from) dash.p = '30';
+  const F = dashData();
+  VIEW.innerHTML = `<div class="dash">${dashHeader('sotuv')}<div class="dash-body">${dashSales(F)}</div></div>`;
+  dashBind(); svBind(F);
+}
+
+/* ================= SOTUV HISOBOTI =================
+   Ilm Town "Sotuv hisoboti" (reja/fakt, kunlik hisobot, dinamika, voronka, manbalar, menejerlar)
+   + Brickly sotuvlari (obyektlar, shartnomalar). Davr va filtr Dashboard bilan umumiy. */
+const OPEN_STAGES = STAGES.filter(([k]) => k !== 'lost').map(([k]) => k);
+const STAGE_BY_NAME = Object.fromEntries(STAGES.map(([k, n]) => [n, k]));
+const svPct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const svMedian = xs => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
+const svMin = m => m == null ? '—' : m < 60 ? `${m} daq` : m < 1440 ? `${Math.floor(m / 60)} s ${m % 60 ? (m % 60) + ' daq' : ''}`.trim() : `${Math.round(m / 1440)} kun`;
+const tsMin = s => { const t = new Date(String(s).length <= 10 ? s + 'T00:00' : s).getTime(); return isNaN(t) ? null : t / 6e4; };
+// lidning bosqich oʻtishlari: {to, at}. Eski/namunaviy lidlarda tarix yoʻq — hozirgi bosqich oxirgi yangilangan kuni deb olinadi
+function stageMoves(l) {
+  const mv = (l.events || []).filter(e => e.t === 'stage').map(e => ({ to: STAGE_BY_NAME[String(e.text).split('→').pop().trim()], at: e.at })).filter(x => x.to);
+  if (!mv.length && l.stage !== 'new') mv.push({ to: l.stage, at: l.updatedAt || l.createdAt });
+  return mv;
+}
+// lid qaysi bosqichgacha yetgan (rad etilgan lid ham erishgan eng uzoq bosqichini saqlaydi)
+const furthest = l => Math.max(0, OPEN_STAGES.indexOf(l.stage), ...stageMoves(l).map(m => OPEN_STAGES.indexOf(m.to)));
+// lid kelgandan birinchi harakatgacha (bosqich, izoh, vazifa) daqiqalar; null — hali olinmagan
+function reactMin(l) {
+  const ev = l.events || [], c = ev.find(e => e.t === 'create'); if (!c) return null;
+  const t0 = tsMin(c.at), first = ev.filter(e => e !== c && ['stage', 'note', 'task', 'done'].includes(e.t)).map(e => tsMin(e.at)).filter(t => t != null && t >= t0).sort((a, b) => a - b)[0];
+  return first == null ? null : Math.round(first - t0);
+}
+const barList = (items, color) => { const mx = Math.max(1, ...items.map(i => i.value)); return `<div class="blst">${items.map(i => `<div class="bl-row"><div class="bl-top"><span>${i.label}</span><b>${i.value}${i.sub ? ` <small class="muted">${i.sub}</small>` : ''}</b></div><div class="bl-track"><div style="width:${i.value / mx * 100}%;min-width:${i.value ? 6 : 0}px;background:${i.color || color}"></div></div></div>`).join('')}</div>`; };
+// Kunlik hisobot qatorlari (Ilm Town REPORT_LINES kabi, Brickly maʼlumotiga moslab)
+const REP_LINES = [['Instagram lidlar', 'srcInstagram'], ['Telegram lidlar', 'srcTelegram'], ['Facebook lidlar', 'srcFacebook'], ['Boshqa manbalar', 'srcOther'],
+  ['Ishlangan lidlar', 'worked'], ['Izoh yozildi', 'notes'], ['Vazifa qoʻyildi', 'tasks'], ['Uchrashuvga yozildi', 'meeting'], ['Bronga oʻtdi', 'booking'], ['Rad etildi', 'lostN']];
+const ROLE_LABEL = { admin: 'Admin', menejer: 'Sotuv menejeri', kassir: 'Kassir', omborchi: 'Omborchi' };
+const staffRole = n => ROLE_LABEL[(staff || []).find(u => u.name === n)?.role] || 'Sotuv menejeri';
+const pctCls = p => p >= 100 ? 'ok' : p >= 80 ? 'mid' : 'low';
+const PF_METRICS = [['leads', 'Yangi lidlar', '#3b82f6'], ['meeting', 'Uchrashuvga keldi', '#f59e0b'], ['sales', 'Sotuv', '#22c55e']];
+const WD = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
+
+/* Plan/Fakt kartochkasi ichi: Bugun | Oy tablari, har qator lid kartasi yoki shartnomani ochadi */
+function pfOpen(k, F) {
+  const t = today(), mon = dash.pfMon || t.slice(0, 7);
+  const [, title, color] = PF_METRICS.find(x => x[0] === k) || [];
+  let items = [];
+  if (k === 'leads') items = F.leads.filter(l => String(l.createdAt || '').startsWith(mon)).map(l => ({ at: String(l.createdAt).slice(0, 10), name: l.name || 'Nomsiz lid', sub: [l.phone, l.source].filter(Boolean).join(' · '), right: l.manager || '', open: () => { location.hash = '#/lead?id=' + encodeURIComponent(l.id); } }));
+  else if (k === 'meeting') for (const l of F.leads) for (const mv of stageMoves(l)) { const d = String(mv.at || '').slice(0, 10); if (mv.to === 'meeting' && d.startsWith(mon)) items.push({ at: d, name: l.name || 'Nomsiz lid', sub: [l.phone, l.source].filter(Boolean).join(' · '), right: l.manager || '', open: () => { location.hash = '#/lead?id=' + encodeURIComponent(l.id); } }); }
+  else items = F.deals.filter(d => String(d.createdAt || '').startsWith(mon)).map(d => { const x = findApt(d.aptId); return { at: String(d.createdAt).slice(0, 10), name: `${d.no} · ${d.client}`, sub: x ? `${x.p.name} · ${x.b.name}-№${x.a.num}` : '', right: money(d.total), open: () => openDeal(d.id) }; });
+  items.sort((a, b) => b.at.localeCompare(a.at));
+  const todayItems = items.filter(i => i.at === t);
+  let tab = mon === t.slice(0, 7) ? 'today' : 'month';
+  const m = openModal(`<button class="x" data-close>✕</button><h3><span class="pf-dot" style="background:${color}"></span> ${title} · ${MONTHS_FULL[+mon.slice(5) - 1]} ${mon.slice(0, 4)}</h3><div id="pfList"></div>
+    <div class="actions"><button class="btn" data-close>Yopish</button></div>`);
+  const draw = () => {
+    const list = tab === 'today' ? todayItems : items;
+    $('#pfList', m).innerHTML = `<div class="imod-tabs">${mon === t.slice(0, 7) ? `<button class="${tab === 'today' ? 'on' : ''}" data-pt="today">Bugun (${todayItems.length})</button>` : ''}<button class="${tab === 'month' ? 'on' : ''}" data-pt="month">Oy (${items.length})</button></div>
+      <div class="pf-list">${list.map((it, i) => `<button class="pf-row" data-pi="${i}"><span class="pf-rd">${fmtD(it.at).slice(0, 5)}</span><span class="pf-rn"><b>${esc(it.name)}</b><small>${esc(it.sub)}</small></span><span class="pf-rr">${esc(it.right)}</span><span class="pf-go">›</span></button>`).join('') || '<div class="ibx-empty">Bu davrda yozuv yoʻq</div>'}</div>`;
+    $$('[data-pt]', m).forEach(b => b.onclick = () => { tab = b.dataset.pt; draw(); });
+    $$('[data-pi]', m).forEach(b => b.onclick = () => { const it = list[+b.dataset.pi]; closeModal(); it.open(); });
+  };
+  draw();
+}
+
+/* Plan / Fakt — Ilm Town kabi: 3 koʻrsatkich, bugun va oy, bugungacha plan, prognoz va kunlik jadval */
+function planFact(F) {
+  const t = today(), mon = dash.pfMon || t.slice(0, 7), m1 = mon + '-01';
+  const D = new Date(+mon.slice(0, 4), +mon.slice(5), 0).getDate();
+  const last = mon === t.slice(0, 7) ? +t.slice(8) : mon < t.slice(0, 7) ? D : 0;   // nechta kun oʻtdi
+  const plan = db.company?.salesPlan?.[mon] || {};
+  const dayPlan = (P, i) => Math.floor((i + 1) * P / D) - Math.floor(i * P / D);
+  // har kun uchun fakt
+  const fact = { leads: {}, meeting: {}, sales: {} }, inc = (k, d) => { if (d && d.startsWith(mon)) fact[k][d.slice(0, 10)] = (fact[k][d.slice(0, 10)] || 0) + 1; };
+  for (const l of F.leads) { inc('leads', l.createdAt); for (const mv of stageMoves(l)) if (mv.to === 'meeting') inc('meeting', String(mv.at)); }
+  for (const d of F.deals) inc('sales', d.createdAt);
+  const day = i => `${mon}-${pad(i + 1)}`;
+  const curI = Math.max(0, last - 1), dayLbl = last === +t.slice(8) && mon === t.slice(0, 7) ? 'Bugun' : 'Oxirgi kun';
+  const cards = PF_METRICS.map(([k, l, c]) => {
+    const P = plan[k] || 0, fm = Object.values(fact[k]).reduce((a, b) => a + b, 0);
+    const fd = last ? fact[k][day(curI)] || 0 : 0, pd = last ? dayPlan(P, curI) : 0;
+    let upTo = 0; for (let i = 0; i < last; i++) upTo += dayPlan(P, i);
+    const prog = last ? Math.round(fm / last * D) : 0;
+    return `<div class="pf-card pf-click" data-pfk="${k}" role="button" tabindex="0" title="Roʻyxatni ochish"><div class="pf-t"><span class="pf-dot" style="background:${c}"></span>${l}<span class="pf-go">›</span></div>
+      <div class="pf-lbl">${dayLbl}</div><div class="pf-big"><b>${fd}</b><small>/ ${pd}</small><span class="pf-p ${pctCls(svPct(fd, pd))}">${pd ? svPct(fd, pd) + '%' : '—'}</span></div>
+      <div class="pf-mon"><span class="pf-lbl">Oy</span><span><b>${fm}</b> <small class="muted">/ ${P || '—'}</small></span></div>
+      <div class="bl-track"><div style="width:${Math.min(100, svPct(fm, P))}%;background:${c}"></div></div>
+      <div class="pf-foot"><span>Bugungacha plan: ${upTo} · <b class="pf-p ${pctCls(svPct(fm, upTo))}">${upTo ? svPct(fm, upTo) + '%' : '—'}</b></span><span>Prognoz: ${prog}</span></div></div>`;
+  }).join('');
+  const days = []; for (let i = last - 1; i >= 0; i--) days.push(i);
+  const shown = dash.pfAll ? days : days.slice(0, 7);
+  const rows = shown.map(i => { const d = day(i), wd = WD[parseD(d).getDay()];
+    return `<tr><td class="pf-day"><b>${pad(i + 1)}.${mon.slice(5)}</b> <small class="muted">${wd}</small>${d === t ? ' <small class="pf-today">bugun</small>' : ''}</td>${PF_METRICS.map(([k], j) => { const p = dayPlan(plan[k] || 0, i), f = fact[k][d] || 0;
+      return `<td class="num pfc c${j}">${p}</td><td class="num pfc c${j}"><b>${f}</b></td><td class="num pfc c${j}"><span class="pf-p ${pctCls(svPct(f, p))}">${p ? svPct(f, p) + '%' : '—'}</span></td>`; }).join('')}</tr>`; }).join('');
+  return `<div class="card pf"><div class="sv-h"><div><h3>Plan / Fakt</h3><p class="muted">Lid va sotuv kun boʻyicha (00:00–24:00), uchrashuv — lid «Uchrashuv» bosqichiga oʻtgan kun</p></div>
+    <div class="sv-act"><button class="pf-nav" data-pfm="-1" title="Oldingi oy">‹</button><b class="pf-month">${MONTHS_FULL[+mon.slice(5) - 1]} ${mon.slice(0, 4)}</b><button class="pf-nav" data-pfm="1" title="Keyingi oy">›</button>
+    ${isAdmin() ? `<button class="btn sm" id="svPlan">✎ Planni oʻzgartirish</button>` : ''}</div></div>
+    <div class="pf-cards">${cards}</div>
+    ${last ? `<div style="overflow:auto;margin-top:16px"><table class="pf-table"><tr><th rowspan="2">Kun</th>${PF_METRICS.map(([, l, c], j) => `<th colspan="3" class="pfc c${j} pf-gh"><span class="pf-dot" style="background:${c}"></span>${l}</th>`).join('')}</tr>
+      <tr>${PF_METRICS.map((_, j) => `<th class="num pfc c${j}">Plan</th><th class="num pfc c${j}">Fakt</th><th class="num pfc c${j}">%</th>`).join('')}</tr>${rows}</table></div>
+      ${days.length > 7 ? `<button class="btn sm ghost" id="pfAll" style="margin-top:8px">${dash.pfAll ? 'Yigʻish' : `Hamma kunlar (${days.length})`}</button>` : ''}` : '<p class="muted" style="margin-top:12px">Bu oy hali boshlanmagan</p>'}
+    ${!Object.values(plan).some(Boolean) ? '<p class="muted" style="font-size:12px;margin:10px 0 0">Bu oyga plan kiritilmagan — «Planni oʻzgartirish» tugmasi orqali kiriting.</p>' : ''}</div>`;
+}
+const MONTHS_FULL = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+const svKpi = (ic, l, v, s, cls = '') => `<div class="kpi ${cls}">${ic}<div class="l">${l}</div><div class="v">${v}</div><div class="s" title="${esc(s)}">${s}</div></div>`;
+
+function svCompute({ from, to, deals, pays, leads, inR }) {
+  const ds = deals.filter(d => inR(d.createdAt)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const dsIds = new Set(ds.map(d => d.id));
+  const payR = pays.filter(p => inR(p.date));
+  const dealOf = Object.fromEntries(deals.map(d => [d.id, d]));
+  const revenue = payR.reduce((s, p) => s + p.amount, 0);
+  const sum = ds.reduce((s, d) => s + d.total, 0), down = ds.reduce((s, d) => s + d.down, 0);
+  const lr = leads.filter(l => inR(l.createdAt));
+  const byPhone = new Map(leads.map(l => [normPhone(l.phone), l]));
+  const leadOfDeal = d => byPhone.get(normPhone(d.phone));
+  const won = l => l.stage === 'contract';
+  const lost = lr.filter(l => l.stage === 'lost');
+  const reacts = lr.map(reactMin);
+  const far = lr.map(furthest);
+  const reached = k => far.filter(f => f >= OPEN_STAGES.indexOf(k)).length;
+  const funnel = OPEN_STAGES.map((k, i) => ({ k, n: far.filter(f => f >= i).length, base: i ? far.filter(f => f >= i - 1).length : null }));
+  const reasons = new Map(); for (const l of lost) { const r = l.lostReason || 'Sabab yozilmagan'; reasons.set(r, (reasons.get(r) || 0) + 1); }
+  // manba boʻyicha: davrdagi yangi lidlar + davrdagi sotuvlar (shartnoma telefoni orqali lidga bogʻlanadi)
+  const src = new Map(); const row = k => { if (!src.has(k)) src.set(k, { leads: [], sold: [], rev: 0 }); return src.get(k); };
+  for (const l of lr) row(l.source || 'Manba nomaʼlum').leads.push(l);
+  for (const d of ds) row(leadOfDeal(d)?.source || 'Manba nomaʼlum').sold.push(d);
+  for (const p of payR) if (dsIds.has(p.dealId)) { const d = dealOf[p.dealId]; row(leadOfDeal(d)?.source || 'Manba nomaʼlum').rev += p.amount; }
+  const bySrc = [...src].sort((a, b) => b[1].sold.length - a[1].sold.length || b[1].leads.length - a[1].leads.length);
+  // menejerlar
+  const names = [...new Set([...(db.managers || []), ...ds.map(d => d.manager), ...lr.map(l => l.manager)].filter(Boolean))];
+  const now = nowLocal();
+  const mgr = names.map(n => {
+    const ul = lr.filter(l => l.manager === n), ud = ds.filter(d => d.manager === n), all = leads.filter(l => l.manager === n);
+    const moves = all.flatMap(l => stageMoves(l)).filter(m => inR(m.at));
+    return {
+      n, leads: ul.length, sales: ud.length, sum: ud.reduce((s, d) => s + d.total, 0),
+      rev: payR.filter(p => dealOf[p.dealId]?.manager === n).reduce((s, p) => s + p.amount, 0),
+      conv: svPct(ul.filter(won).length, ul.length), react: svMedian(ul.map(reactMin).filter(x => x != null)),
+      worked: all.filter(l => (l.events || []).some(e => e.t !== 'create' && inR(e.at))).length,
+      meeting: moves.filter(m => m.to === 'meeting').length, booking: moves.filter(m => m.to === 'booking').length, lostN: moves.filter(m => m.to === 'lost').length,
+      notes: all.reduce((s, l) => s + (l.events || []).filter(e => e.t === 'note' && inR(e.at)).length, 0),
+      tasks: all.reduce((s, l) => s + (l.events || []).filter(e => e.t === 'task' && inR(e.at)).length, 0),
+      srcInstagram: ul.filter(l => l.source === 'Instagram').length, srcTelegram: ul.filter(l => l.source === 'Telegram').length,
+      srcFacebook: ul.filter(l => l.source === 'Facebook').length, srcOther: ul.filter(l => !['Instagram', 'Telegram', 'Facebook'].includes(l.source)).length,
+      overdue: all.reduce((s, l) => s + openTasks(l).filter(t => t.due && t.due < now).length, 0),
+      bare: all.filter(l => leadFlag(l) === 'bare').length,
+    };
+  }).sort((a, b) => b.sales - a.sales || b.sum - a.sum);
+  const group = key => { const m = new Map(); for (const d of ds) { const k = key(d) || '—'; const g = m.get(k) || { n: 0, s: 0 }; g.n++; g.s += d.total; m.set(k, g); } return [...m].sort((a, b) => b[1].s - a[1].s); };
+  // dinamika: 31 kungacha — kunlik, undan koʻp — haftalik
+  const nd = daysBetween(from, to) + 1, step = nd > 31 ? 7 : 1, slots = [];
+  for (let s = from; s <= to; s = addDays(s, step)) { const e = addDays(s, step - 1) > to ? to : addDays(s, step - 1); const dd = ds.filter(d => d.createdAt >= s && d.createdAt <= e); slots.push({ s, e, n: dd.length, sum: dd.reduce((a, d) => a + d.total, 0) }); }
+  return { ds, revenue, sum, down, lr, lost, reacts, reached, funnel, reasons: [...reasons].sort((a, b) => b[1] - a[1]), bySrc, mgr, slots, step,
+    byProj: group(d => findProject(d.projectId)?.name), conv: svPct(lr.filter(won).length, lr.length) };
+}
+
+function svReportText(S, from, to) {
+  const L = [...REP_LINES, ['Sotuv', 'sales']];
+  const tot = Object.fromEntries(L.map(([, k]) => [k, S.mgr.reduce((s, m) => s + m[k], 0)]));
+  const block = (name, r, sum, rev) => `${name}\n${L.map(([l, k]) => `${l}: ${r[k]}`).join('\n')}\nSumma: ${money(sum)}\nTushum: ${money(rev)}`;
+  const head = `${db.company?.name || 'Brickly'} — sotuv hisoboti (${fmtD(from)}${from !== to ? ' – ' + fmtD(to) : ''})`;
+  const parts = dash.repView === 'total' ? [] : S.mgr.map(m => block(m.n, m, m.sum, m.rev));
+  return [head, ...parts, block('JAMI', tot, S.sum, S.revenue)].join('\n\n');
+}
+
+function dashSales(F) {
+  const { from, to } = F, S = svCompute(F), per = `${fmtDM(from)} – ${fmtDM(to)}`;
+  const repCols = REP_LINES;
+  const tot = Object.fromEntries([...REP_LINES.map(([, k]) => k), 'sales'].map(k => [k, S.mgr.reduce((s, m) => s + m[k], 0)]));
+  const repCards = (dash.repView === 'total' ? [] : S.mgr.map(m => ({ name: m.n, r: m, sum: m.sum, rev: m.rev }))).concat([{ name: dash.repView === 'total' ? `Umumiy natija · ${S.mgr.length} xodim` : 'Jami', r: tot, sum: S.sum, rev: S.revenue, total: true }]);
+  const mxS = Math.max(1, ...S.slots.map(s => s.n));
+  const SRC = s => { const [c, d] = SRC_ICON[s] || ['#64748b', '']; return `${d ? `<span style="color:${c}">${SVG(d, 13)}</span> ` : ''}${esc(s)}`; };
+  return `
+  ${planFact(F)}
+
+  <div class="card" style="margin-top:16px"><div class="sv-h"><div><h3>${from === to ? 'Kunlik hisobot' : 'Davr hisoboti'}</h3><p class="muted">${fmtD(from)}${from !== to ? ' — ' + fmtD(to) : ''} · menejerlar boʻyicha</p></div>
+    <div class="sv-act"><div class="dseg sm">${[['staff', 'Xodimlar boʻyicha'], ['total', 'Umumiy']].map(([k, l]) => `<button data-rv="${k}" class="${dash.repView === k ? 'on' : ''}">${l}</button>`).join('')}</div><button class="btn sm primary" id="svCopy">Nusxa olish</button></div></div>
+    <div class="rep-cards">${repCards.map(c => `<div class="rep-card ${c.total ? 'tot' : ''}"><div class="rep-h">${c.total ? `<span class="rep-ok">✓</span>` : avatar(c.name, 28)}<span class="rep-n"><b>${esc(c.name)}</b>${c.total ? '' : `<small>${esc(staffRole(c.name))}</small>`}</span><span class="rep-s"><b style="color:${c.r.sales ? '#16a34a' : 'inherit'}">${c.r.sales}</b><small>sotuv</small></span></div>
+      ${repCols.map(([l, k]) => `<div class="rep-l"><span>${l}</span><b class="${c.r[k] ? '' : 'muted'}">${c.r[k]}</b></div>`).join('')}<div class="rep-l"><span>Sotuv summasi</span><b>${kmoney(c.sum)}</b></div><div class="rep-l"><span>Tushum</span><b>${kmoney(c.rev)}</b></div></div>`).join('')}</div></div>
+
+  <div class="card" style="margin-top:16px"><div class="sv-h"><div><h3>Sotuvlar dinamikasi</h3><p class="muted">Tuzilgan shartnomalar · ${S.step > 1 ? 'haftalik' : 'kunlik'}</p></div><div style="text-align:right"><b style="font-size:20px">${S.ds.length} ta</b><div class="muted" style="font-size:12px">${per}</div></div></div>
+    <div class="svbars">${S.slots.map((s, i) => `<div class="svb" title="${fmtD(s.s)}${s.e !== s.s ? ' – ' + fmtD(s.e) : ''}: ${s.n} ta · ${money(s.sum)}"><span>${s.n || ''}</span><i style="height:${s.n / mxS * 100}%"></i><em>${S.slots.length > 16 && i % 3 ? '' : fmtDM(s.s)}</em></div>`).join('')}</div></div>
+
+  <h2 class="dash-sec">Sotuv</h2>
+  <div class="kpis">
+    ${svKpi(KIC.key, 'Yangi lidlar', S.lr.length, `shu davrda ${S.ds.length} ta sotuv`)}
+    ${svKpi(KIC.trend, 'Lidni ishga olish', svMin(svMedian(S.reacts.filter(x => x != null))), `kutmoqda ${S.reacts.filter(x => x == null).length} · bosqich, izoh yoki vazifa`)}
+    ${svKpi(KIC.key, 'Sotuvlar · konversiya', `${S.ds.length} · ${S.conv}%`, `liddan shartnomaga · rad etdi: ${S.lost.length}`)}
+    ${svKpi(KIC.home, 'Uchrashuvga yozildi', `${S.reached('meeting')} · ${svPct(S.reached('meeting'), S.lr.length)}%`, 'davrdagi lidlardan')}
+    ${svKpi(KIC.home, 'Bronga oʻtdi', `${S.reached('booking')} · ${svPct(S.reached('booking'), S.lr.length)}%`, 'davrdagi lidlardan')}
+    ${svKpi(KIC.cash, 'Tushum', kmoney(S.revenue), money(S.revenue))}
+    ${svKpi(KIC.trend, 'Sotuv summasi', kmoney(S.sum), `oʻrtacha ${kmoney(S.ds.length ? S.sum / S.ds.length : 0)}`)}
+    ${svKpi(KIC.cash, 'Boshlangʻich toʻlovlar', kmoney(S.down), `${svPct(S.down, S.sum)}% summadan`)}
+    ${svKpi(KIC.alert, 'Rad etildi', S.lost.length, `${svPct(S.lost.length, S.lr.length)}% lidlardan`, S.lost.length ? 'warn' : '')}
+  </div>
+
+  <div class="row">
+    <div class="card grow"><h3>Voronka</h3><p class="muted sv-sub">Shu davrda kelgan lidlar qaysi bosqichgacha yetdi</p>
+      ${S.lr.length ? barList(S.funnel.map(f => ({ label: STAGE_NAME[f.k], value: f.n, sub: f.base != null ? svPct(f.n, f.base) + '%' : '', color: STAGE_COLOR[f.k] }))) : '<p class="muted">Bu davrda lid yoʻq</p>'}</div>
+    <div class="card grow"><h3>Manbalar</h3><p class="muted sv-sub">Lidlar soni va shartnomaga oʻtganlar ulushi</p>
+      ${S.lr.length ? barList(SOURCES.map(s => { const ls = S.lr.filter(l => l.source === s), w = ls.filter(l => l.stage === 'contract').length; return { label: SRC(s), value: ls.length, sub: `${w} ta · ${svPct(w, ls.length)}%`, color: (SRC_ICON[s] || [])[0] }; }).filter(x => x.value).sort((a, b) => b.value - a.value), 'var(--blue)') : '<p class="muted">Bu davrda lid yoʻq</p>'}</div>
+    <div class="card grow"><h3>Rad etish sabablari</h3><p class="muted sv-sub">${S.lost.length} ta lid rad etdi</p>
+      ${S.reasons.length ? barList(S.reasons.map(([r, n]) => ({ label: esc(r), value: n })), '#ef4444') : '<p class="muted">Rad etganlar yoʻq</p>'}</div>
+  </div>
+
+  <div class="card" style="margin-top:16px"><h3>Sotuvlar qaysi manbadan</h3><p class="muted sv-sub">Sotuv — shu davrda tuzilgan shartnomalar, lid qachon kelganidan qatʼi nazar (shartnoma lidga telefon raqami orqali bogʻlanadi)</p>
+    <div style="overflow:auto"><table><tr><th>Manba</th><th class="num">Yangi lidlar</th><th class="num">Sotuv</th><th class="num">Konv.</th><th class="num">Summa</th><th class="num">Tushum</th></tr>
+    ${S.bySrc.map(([s, r]) => `<tr><td>${SRC(s)}</td><td class="num">${r.leads.length}</td><td class="num"><b style="color:${r.sold.length ? '#16a34a' : 'inherit'}">${r.sold.length}</b></td><td class="num">${svPct(r.leads.filter(l => l.stage === 'contract').length, r.leads.length)}%</td><td class="num">${r.sold.length ? kmoney(r.sold.reduce((a, d) => a + d.total, 0)) : '—'}</td><td class="num">${r.rev ? kmoney(r.rev) : '—'}</td></tr>`).join('') || '<tr><td colspan=6 class="muted">Bu davrda lid ham, sotuv ham yoʻq</td></tr>'}</table></div></div>
+
+  <div class="card" style="margin-top:16px"><h3>Menejerlar natijasi</h3><p class="muted sv-sub">Kim qancha lid oldi, qanchasini sotdi va lidlarni qanchalik tez ishga oldi</p>
+    <div style="overflow:auto"><table><tr><th>Xodim</th><th class="num">Lidlar</th><th class="num">Sotuv</th><th class="num">Konv.</th><th class="num">Summa</th><th class="num">Tushum</th><th class="num">Lidni olish</th><th class="num">Izohlar</th><th class="num">Kechikkan vazifa</th><th class="num">Vazifasiz lid</th></tr>
+    ${S.mgr.map(m => `<tr><td><span class="sv-who">${avatar(m.n)}<b>${esc(m.n)}</b></span></td><td class="num">${m.leads}</td><td class="num"><b>${m.sales}</b></td><td class="num">${m.conv}%</td><td class="num">${kmoney(m.sum)}</td><td class="num">${kmoney(m.rev)}</td><td class="num">${svMin(m.react)}</td><td class="num">${m.notes}</td>
+      <td class="num">${m.overdue ? `<a class="sv-chip r" data-crm="${esc(m.n)}" data-only="late">${m.overdue}</a>` : 0}</td><td class="num">${m.bare ? `<a class="sv-chip w" data-crm="${esc(m.n)}" data-only="bare">${m.bare}</a>` : 0}</td></tr>`).join('') || '<tr><td colspan=10 class="muted">Menejerlar yoʻq</td></tr>'}</table></div></div>
+
+  <h2 class="dash-sec">Shartnomalar</h2>
+  <div class="row">
+    <div class="card grow"><h3>Menejerlar boʻyicha</h3>
+      <table><tr><th>Menejer</th><th class="num">Sotuv</th><th class="num">Summa</th></tr>${S.mgr.filter(m => m.sales).map(m => `<tr><td>${esc(m.n)}</td><td class="num">${m.sales}</td><td class="num"><b>${kmoney(m.sum)}</b></td></tr>`).join('') || '<tr><td colspan=3 class="muted">Bu davrda sotuv yoʻq</td></tr>'}</table></div>
+    <div class="card grow"><h3>Obyektlar boʻyicha</h3>
+      <table><tr><th>Obyekt</th><th class="num">Sotuv</th><th class="num">Summa</th></tr>${S.byProj.map(([k, g]) => `<tr><td>${esc(k)}</td><td class="num">${g.n}</td><td class="num"><b>${kmoney(g.s)}</b></td></tr>`).join('') || '<tr><td colspan=3 class="muted">—</td></tr>'}</table></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Davrdagi shartnomalar · ${S.ds.length}</h3>
+    <div style="overflow:auto"><table><tr><th>№</th><th>Mijoz</th><th>Obyekt</th><th>Menejer</th><th>Sana</th><th class="num">Summa</th><th class="num">Toʻlangan</th></tr>
+    ${S.ds.map(d => { const x = findApt(d.aptId), st = dealStats(d); return `<tr class="click" data-deal="${d.id}"><td>${d.no}</td><td>${esc(d.client)}</td><td>${esc(x ? `${x.p.name} · ${x.b.name}-blok · ${x.a.num}-kv` : findProject(d.projectId)?.name || '—')}</td><td>${esc(d.manager || '—')}</td><td>${fmtD(d.createdAt)}</td><td class="num"><b>${money(d.total)}</b></td><td class="num">${money(st.paid)}</td></tr>`; }).join('') || '<tr><td colspan=7 class="muted">Bu davrda shartnoma yoʻq</td></tr>'}</table></div></div>`;
+}
+
+function svBind(F) {
+  $$('[data-rv]').forEach(b => b.onclick = () => { dash.repView = b.dataset.rv; rerender(); });
+  $('#svCopy').onclick = () => {
+    const txt = svReportText(svCompute(F), F.from, F.to), btn = $('#svCopy');
+    (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => { btn.textContent = '✓ Nusxa olindi'; setTimeout(() => { if (btn.isConnected) btn.textContent = 'Nusxa olish'; }, 2000); }).catch(() => toast('Nusxa olib boʻlmadi'));
+  };
+  $$('[data-crm]').forEach(a => a.onclick = () => { Object.assign(crm, { manager: a.dataset.crm, only: a.dataset.only, source: 'all', q: '' }); location.hash = '#/crm'; });
+  $$('[data-pfm]').forEach(b => b.onclick = () => { dash.pfMon = addMonths((dash.pfMon || today().slice(0, 7)) + '-01', +b.dataset.pfm).slice(0, 7); dash.pfAll = false; rerender(); });
+  // Plan/Fakt kartochkasi bosilganda — shu raqamni tashkil qilgan lidlar / shartnomalar roʻyxati
+  $$('[data-pfk]').forEach(c => { c.onclick = () => pfOpen(c.dataset.pfk, F); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pfOpen(c.dataset.pfk, F); } }; });
+  if ($('#pfAll')) $('#pfAll').onclick = () => { dash.pfAll = !dash.pfAll; rerender(); };
+  if ($('#svPlan')) $('#svPlan').onclick = () => {
+    const mon = dash.pfMon || today().slice(0, 7), cur = db.company?.salesPlan?.[mon] || {};
+    formModal(`Oy plani — ${MONTHS_FULL[+mon.slice(5) - 1]} ${mon.slice(0, 4)}`, [
+      { name: 'leads', label: 'Yangi lidlar (oyiga)', type: 'number', min: 0, value: cur.leads || '' },
+      { name: 'meeting', label: 'Uchrashuvga keldi (oyiga)', type: 'number', min: 0, value: cur.meeting || '' },
+      { name: 'sales', label: 'Sotuv — kvartira (oyiga)', type: 'number', min: 0, value: cur.sales || '' },
+    ], v => { db.company ||= {}; (db.company.salesPlan ||= {})[mon] = { leads: v.leads, meeting: v.meeting, sales: v.sales }; save(); rerender(); toast('Plan saqlandi'); });
+  };
+}
+
+function dashMain({ from, to, deals, pays, apts, leads, inR }) {
   const t = today(), month = t.slice(0, 7);
-  const apts = allApts();
   const cnt = { free: 0, booked: 0, sold: 0, blocked: 0 }; let freeValue = 0;
   for (const { a } of apts) { cnt[a.status]++; if (a.status === 'free') freeValue += a.price; }
-  const payToday = db.payments.filter(p => p.date === t);
+  const payToday = pays.filter(p => p.date === t);
   const sumToday = payToday.reduce((s, p) => s + p.amount, 0);
-  const sumMonth = db.payments.filter(p => p.date.startsWith(month)).reduce((s, p) => s + p.amount, 0);
-  const salesMonth = db.deals.filter(d => d.createdAt.startsWith(month));
-  const debtors = db.deals.map(d => ({ d, st: dealStats(d) })).filter(x => x.st.overdue > 0).sort((a, b) => b.st.overdue - a.st.overdue);
+  const sumMonth = pays.filter(p => inR(p.date)).reduce((s, p) => s + p.amount, 0);
+  const salesMonth = deals.filter(d => inR(d.createdAt));
+  const debtors = deals.map(d => ({ d, st: dealStats(d) })).filter(x => x.st.overdue > 0).sort((a, b) => b.st.overdue - a.st.overdue);
   const debt = debtors.reduce((s, x) => s + x.st.overdue, 0);
   const stockVal = db.materials.reduce((s, m) => s + m.qty * m.price, 0);
   const low = db.materials.filter(m => m.qty < m.minQty);
   const months = []; for (let i = 5; i >= 0; i--) months.push(addMonths(month + '-01', -i).slice(0, 7));
-  const coll = months.map(m => db.payments.filter(p => p.date.startsWith(m)).reduce((s, p) => s + p.amount, 0));
-  const sales = months.map(m => db.deals.filter(d => d.createdAt.startsWith(m)).length);
+  const coll = months.map(m => pays.filter(p => p.date.startsWith(m)).reduce((s, p) => s + p.amount, 0));
+  const sales = months.map(m => deals.filter(d => d.createdAt.startsWith(m)).length);
   const maxC = Math.max(...coll, 1), maxS = Math.max(...sales, 1);
-  const total = apts.length;
+  const total = apts.length || 1;
   const pct = k => cnt[k] / total * 100;
   const cg = `conic-gradient(var(--sold) 0 ${pct('sold')}%, var(--booked) 0 ${pct('sold') + pct('booked')}%, var(--free) 0 ${pct('sold') + pct('booked') + pct('free')}%, var(--blocked) 0 100%)`;
   const byMethod = METHODS.map(m => [m, payToday.filter(p => p.method === m).reduce((s, p) => s + p.amount, 0)]);
-  const leadsNew = db.leads.filter(l => l.stage === 'new');
-  VIEW.innerHTML = `
+  const leadsNew = leads.filter(l => l.stage === 'new');
+  const leadsR = leads.filter(l => inR(l.createdAt));
+  return `
   <div class="kpis">
     <div class="kpi">${KIC.cash}<div class="l">Bugungi tushum</div><div class="v">${money(sumToday)}</div><div class="s">${payToday.length} ta toʻlov</div></div>
-    <div class="kpi">${KIC.trend}<div class="l">Oy tushumi</div><div class="v">${kmoney(sumMonth)}</div><div class="s">${MONTHS[+month.slice(5) - 1]} ${month.slice(0, 4)}</div></div>
-    <div class="kpi">${KIC.key}<div class="l">Oyda sotildi</div><div class="v">${salesMonth.length} kv.</div><div class="s">${kmoney(salesMonth.reduce((s, d) => s + d.total, 0))}</div></div>
+    <div class="kpi">${KIC.trend}<div class="l">Davr tushumi</div><div class="v">${kmoney(sumMonth)}</div><div class="s">${fmtDM(from)} – ${fmtDM(to)}</div></div>
+    <div class="kpi">${KIC.key}<div class="l">Davrda sotildi</div><div class="v">${salesMonth.length} kv.</div><div class="s">${kmoney(salesMonth.reduce((s, d) => s + d.total, 0))}</div></div>
     <div class="kpi warn">${KIC.alert}<div class="l">Muddati oʻtgan qarz</div><div class="v">${kmoney(debt)}</div><div class="s">${debtors.length} ta shartnoma</div></div>
     <div class="kpi">${KIC.home}<div class="l">Boʻsh kvartiralar</div><div class="v">${cnt.free}</div><div class="s">qiymati ${kmoney(freeValue)}</div></div>
     <div class="kpi ${low.length ? 'warn' : ''}">${KIC.box}<div class="l">Ombor qiymati</div><div class="v">${kmoney(stockVal)}</div><div class="s">${low.length} ta material kam</div></div>
@@ -414,8 +810,8 @@ function renderDashboard() {
     <div class="card grow">
       <h3>Bugungi toʻlovlar usuli</h3>
       <table>${byMethod.map(([m, v]) => `<tr><td>${m}</td><td class="num"><b>${money(v)}</b></td></tr>`).join('')}</table>
-      <h3 style="margin-top:16px">Lidlar voronkasi</h3>
-      <table>${STAGES.map(([k, l]) => `<tr><td>${l}</td><td class="num"><b>${db.leads.filter(x => x.stage === k).length}</b></td></tr>`).join('')}</table>
+      <h3 style="margin-top:16px">Lidlar voronkasi <small class="muted" style="font-weight:500">· davrda ${leadsR.length} ta</small></h3>
+      <table>${STAGES.map(([k, l]) => `<tr><td>${l}</td><td class="num"><b>${leadsR.filter(x => x.stage === k).length}</b></td></tr>`).join('')}</table>
     </div>
     <div class="card grow">
       <h3>Omborda kam qolgan</h3>
@@ -425,7 +821,6 @@ function renderDashboard() {
       <div style="margin-top:10px"><a href="#/crm">Barcha lidlar →</a></div>
     </div>
   </div>`;
-  $$('[data-deal]').forEach(r => r.onclick = () => openDeal(r.dataset.deal));
 }
 
 /* ================= PROJECTS ================= */
@@ -1988,6 +2383,88 @@ function formModalInline(title, fields, onOk) {
   const vals = {};
   for (const f of fields) { const v = prompt(`${title} — ${f.label}`); if (v === null) return; if (f.required && !v.trim()) return toast('Maydon boʻsh'); vals[f.name] = v.trim(); }
   onOk(vals);
+}
+
+/* ================= INBOX — Telegram yozishmalari (Ilm Town Inbox uslubida) =================
+   Sahifa ochiq turganda har 8 soniyada: Telegram'dan yangi xabarlar olinadi → ro'yxat va ochiq chat yangilanadi. */
+const ibx = { c: null, q: '' };
+const ibxTime = iso => { if (!iso) return ''; const d = new Date(iso), n = new Date(); return d.toDateString() === n.toDateString() ? d.toTimeString().slice(0, 5) : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}`; };
+const ibxAva = (name, size = 40) => { const h = [...String(name || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360; return `<span class="ibx-ava" style="width:${size}px;height:${size}px;background:hsl(${h} 55% 52%)">${esc(String(name || '?').trim().slice(0, 1).toUpperCase())}<i>${LI.send(9)}</i></span>`; };
+async function renderInbox(params) {
+  if (params?.get('c')) ibx.c = params.get('c');
+  VIEW.innerHTML = '<div class="muted">Yuklanmoqda…</div>';
+  let data;
+  try { data = await api('/api/inbox'); }
+  catch (e) { VIEW.innerHTML = `<div class="card"><h3>Inbox</h3><p class="muted">${e.status === 404 ? 'Inbox faqat internetdagi saytda (Vercel) ishlaydi — localhost serverida Telegram yoʻq.' : esc(e.message)}</p></div>`; return; }
+  let alive = true, msgs = [], busySend = false;
+  cleanup = () => { alive = false; clearInterval(timer); };
+  const tgOk = data.tg?.status === 'active';
+  const banner = !data.configured ? 'Telegram serverda sozlanmagan (TELEGRAM_API_ID / API_HASH). Administrator kalitlarni qoʻshgach, shu yerda yozishmalar chiqadi.'
+    : !tgOk ? 'Telegram akkauntingiz ulanmagan. Ulang — mijozlar yozgan xabarlar shu yerda chiqadi.' : data.tg?.error ? `Telegram: ${data.tg.error}` : '';
+  VIEW.innerHTML = `${banner ? `<div class="ibx-banner"><span>${esc(banner)}</span>${data.configured && !tgOk && isAdmin() ? '<a class="btn sm primary" href="#/integrations">Telegramni ulash</a>' : ''}</div>` : ''}
+    <div class="ibx"><aside class="ibx-list"><div class="ibx-search"><input id="ibxQ" placeholder="Qidirish…" value="${esc(ibx.q)}"></div><div id="ibxConvs"></div></aside>
+    <section class="ibx-chat" id="ibxChat"></section></div>`;
+  const drawList = () => {
+    const q = ibx.q.toLowerCase();
+    const list = data.convs.filter(c => !q || (c.name + ' ' + (c.handle || '') + ' ' + (c.lastText || '')).toLowerCase().includes(q));
+    $('#ibxConvs').innerHTML = list.map(c => `<button class="ibx-item ${c.id === ibx.c ? 'on' : ''}" data-c="${esc(c.id)}">${ibxAva(c.name)}
+      <span class="ibx-it"><span class="ibx-row"><b>${esc(c.name)}</b><small>${ibxTime(c.lastAt)}</small></span>
+      <span class="ibx-row"><span class="ibx-last">${c.lastFrom === 'me' ? 'Siz: ' : ''}${esc(c.lastText || '')}</span>${c.unread ? `<span class="ibx-badge">${c.unread}</span>` : ''}</span></span></button>`).join('')
+      || `<div class="ibx-empty">${data.convs.length ? 'Topilmadi' : 'Hozircha yozishmalar yoʻq.<br>Mijoz Telegramʼda yozganda shu yerda chiqadi.'}</div>`;
+    $$('[data-c]', $('#ibxConvs')).forEach(b => b.onclick = () => openConv(b.dataset.c));
+  };
+  const drawChat = () => {
+    const c = data.convs.find(x => x.id === ibx.c), box = $('#ibxChat');
+    if (!c) { box.innerHTML = `<div class="ibx-none">${LI.msgs(40)}<p>Suhbatni tanlang</p></div>`; return; }
+    const lead = c.leadId && db.leads?.find(l => l.id === c.leadId);
+    box.innerHTML = `<header class="ibx-head">${ibxAva(c.name, 36)}<div><b>${esc(c.name)}</b><small>${esc(c.handle || '')} · Telegram</small></div><span class="sp"></span>
+      ${lead ? `<button class="btn sm" id="ibxLead">Lid kartasi</button>` : `<button class="btn sm primary" id="ibxLead">+ Lid yaratish</button>`}</header>
+      <div class="ibx-msgs" id="ibxMsgs">${msgs.map(m => `<div class="ibx-m ${m.from === 'me' ? 'me' : ''}"><div class="ibx-bub">${esc(m.text).replace(/\n/g, '<br>')}<small>${m.by && m.from === 'me' ? esc(m.by) + ' · ' : ''}${ibxTime(m.at)}</small></div></div>`).join('') || '<div class="ibx-empty">Xabarlar yoʻq</div>'}</div>
+      <form class="ibx-send" id="ibxF"><textarea id="ibxT" rows="1" placeholder="${tgOk || isAdmin() ? 'Xabar yozing… (Enter — yuborish, Shift+Enter — yangi qator)' : 'Telegram ulanmagan'}"></textarea><button class="btn primary" ${busySend ? 'disabled' : ''}>${LI.send(16)}</button></form>`;
+    const mb = $('#ibxMsgs'); mb.scrollTop = mb.scrollHeight;
+    const t = $('#ibxT');
+    t.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#ibxF').requestSubmit(); } };
+    $('#ibxF').onsubmit = async e => {
+      e.preventDefault(); const text = t.value.trim(); if (!text || busySend) return;
+      busySend = true; t.disabled = true;
+      try { const r = await api('/api/telegram/send', { method: 'POST', body: JSON.stringify({ c: c.id, text }) }); msgs.push(r.message); Object.assign(c, { lastAt: r.message.at, lastText: text, lastFrom: 'me', unread: 0 }); drawList(); }
+      catch (er) { toast('Yuborilmadi: ' + er.message); }
+      finally { busySend = false; drawChat(); const t2 = $('#ibxT'); if (t2 && !t2.value) t2.focus(); }
+    };
+    $('#ibxLead').onclick = async () => {
+      if (lead) { location.hash = '#/crm'; return; }
+      const nl = { id: uid(), name: c.name, phone: /^\+/.test(c.handle || '') ? c.handle : '', source: 'Telegram', interest: '', budget: 0, stage: 'new', manager: me?.name || db.managers[0] || '', createdAt: today(), updatedAt: today(), note: c.handle && !/^\+/.test(c.handle) ? `Telegram: ${c.handle}` : '', by: me?.name || '' };
+      db.leads.unshift(nl); save();
+      try { await api('/api/inbox/link', { method: 'POST', body: JSON.stringify({ c: c.id, leadId: nl.id }) }); c.leadId = nl.id; } catch { }
+      toast('Lid yaratildi'); drawChat();
+    };
+  };
+  async function openConv(id) {
+    ibx.c = id; history.replaceState(null, '', '#/inbox?c=' + encodeURIComponent(id));
+    drawList(); $('#ibxChat').innerHTML = '<div class="ibx-none">Yuklanmoqda…</div>';
+    try { const r = await api('/api/inbox/messages?c=' + encodeURIComponent(id)); if (!alive || ibx.c !== id) return; msgs = r.messages || []; }
+    catch (e) { msgs = []; toast(e.message); }
+    const c = data.convs.find(x => x.id === id);
+    if (c?.unread) { c.unread = 0; api('/api/inbox/read', { method: 'POST', body: JSON.stringify({ c: id }) }).catch(() => { }); drawList(); }
+    drawChat();
+  }
+  $('#ibxQ').oninput = e => { ibx.q = e.target.value; drawList(); };
+  drawList();
+  if (ibx.c && data.convs.some(x => x.id === ibx.c)) openConv(ibx.c); else drawChat();
+  // Har 8 s: Telegram'dan yangi xabarlarni olish va ko'rsatish
+  const tick = async () => {
+    if (!alive || document.hidden || busySend) return;
+    try {
+      if (tgOk) await api('/api/telegram/sync', { method: 'POST', body: '{}' }).catch(() => { });
+      const d2 = await api('/api/inbox'); if (!alive) return;
+      const changed = JSON.stringify(d2.convs) !== JSON.stringify(data.convs);
+      data = d2; if (changed) drawList();
+      const cur = data.convs.find(x => x.id === ibx.c);
+      if (cur && changed) { const r = await api('/api/inbox/messages?c=' + encodeURIComponent(cur.id)); if (!alive) return; const typed = $('#ibxT')?.value || ''; msgs = r.messages || []; drawChat(); if (typed && $('#ibxT')) $('#ibxT').value = typed; if (cur.unread) { cur.unread = 0; api('/api/inbox/read', { method: 'POST', body: JSON.stringify({ c: cur.id }) }).catch(() => { }); drawList(); } }
+    } catch { }
+  };
+  const timer = setInterval(tick, 8000);
+  tick();
 }
 
 /* ================= ADMIN PANEL (platforma egasi) ================= */
