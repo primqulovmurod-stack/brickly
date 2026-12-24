@@ -887,3 +887,11 @@ html[data-theme="dark"] .pill-seg button.on{background:#262b36}
 html[data-theme="dark"] body.has-bg{background-image:linear-gradient(rgba(8,10,14,.78),rgba(8,10,14,.78)),var(--app-img)}
 html[data-theme="dark"] body.has-bg.bg-photo{background-image:linear-gradient(rgba(8,10,14,.45),rgba(8,10,14,.45)),var(--app-img)}
 html[data-theme="dark"] body.glass .readonly-note{background:rgba(255,255,255,.05);border:1px solid var(--glass-line);color:var(--ink2)}
+
+/* Tungi rejim: fon deyarli qora (yengil rang tusi bilan), panellar undan ajralib tursin */
+html[data-theme="dark"] body.has-bg:not(.bg-photo){background-image:linear-gradient(rgba(9,11,15,.94),rgba(9,11,15,.94)),var(--app-img)}
+html[data-theme="dark"] body.lite .sidebar,html[data-theme="dark"] body.lite .topbar{background:#12151c;border-color:var(--line)}
+html[data-theme="dark"] body.lite .card,html[data-theme="dark"] body.lite .kpi,html[data-theme="dark"] body.lite .int-card,html[data-theme="dark"] body.lite .int-row{background:#12151c;border-color:var(--line)}
+html[data-theme="dark"] .readonly-note{background:#161a22;border:1px solid var(--line);color:var(--ink2)}
+html[data-theme="dark"] .bgt-sw,html[data-theme="dark"] .pill-seg{border-color:#2a303c}
+html[data-theme="dark"] .int-card:hover{border-color:var(--brand)}
