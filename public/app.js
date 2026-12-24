@@ -996,7 +996,10 @@ function sellModal(p, b, a, done) {
     const total = r2(v.price * (1 - v.discount / 100)); const months = +v.months;
     const deal = createDeal({ apt: a, proj: p, block: b, client: v.client, phone: v.phone, total, downPct: months ? v.downPct : 100, months, start: v.start, manager: v.manager });
     if (v.payNow) applyPayment(deal, deal.schedule[0].amount, v.method, today());
-    db.leads.filter(l => l.phone && l.phone === v.phone).forEach(l => { l.stage = 'contract'; l.updatedAt = today(); });
+    db.leads.filter(l => l.phone && l.phone === v.phone).forEach(l => {
+      if (l.stage !== 'contract') { addEvent(l, 'stage', `${STAGE_NAME[l.stage]} → ${STAGE_NAME.contract}`); l.stage = 'contract'; }
+      addEvent(l, 'sys', `Shartnoma ${deal.no} tuzildi · ${p.name}, ${b.name}, №${a.num}`);
+    });
     done(); toast(`Shartnoma ${deal.no} tuzildi`);
   }, {
     submit: 'Shartnomani tuzish',
@@ -1185,6 +1188,13 @@ const noteCount = l => (l.events || []).filter(e => e.t === 'note').length + (l.
 const normPhone = p => String(p || '').replace(/\D/g, '').slice(-9);
 const meName = () => me?.name || me?.login || '';
 function addEvent(l, t, text, extra = {}) { (l.events ||= []).push({ id: uid(), t, text, at: nowLocal(), by: meName(), ...extra }); l.updatedAt = today(); }
+const FIELD_LABEL = { name: 'Ism', manager: 'Masʼul', source: 'Manba', interest: 'Qiziqish', budget: 'Byudjet', phone: 'Telefon' };
+const fieldVal = (f, v) => v === '' || v == null || (f === 'budget' && !+v) || (f === 'phone' && normPhone(v).length < 3) ? '—' : f === 'budget' ? money(+v) : String(v);
+// lid kartasidagi har bir maydon oʻzgarishi tarixga yoziladi (masʼul — alohida "owner" qatori)
+function logField(l, f, from, to) {
+  if (fieldVal(f, from) === fieldVal(f, to)) return;
+  addEvent(l, f === 'manager' ? 'owner' : 'field', '', { f, from: from ?? '', to: to ?? '' });
+}
 function setStage(l, stage) {
   if (l.stage === stage) return;
   addEvent(l, 'stage', `${STAGE_NAME[l.stage]} → ${STAGE_NAME[stage]}`);
@@ -1352,14 +1362,15 @@ function renderLead(params) {
     $$('#lTab [data-f]').forEach(el => el.onchange = () => {
       const f = el.dataset.f, v = f === 'budget' ? (parseFloat(el.value) || 0) : el.value.trim();
       if (l[f] === v) return;
-      l[f] = v; touch(); paintTab(); if (f === 'budget' || f === 'interest') paintFit();
+      logField(l, f, l[f], v);
+      l[f] = v; touch(); paintTab(); paintTl(); if (f === 'budget' || f === 'interest') paintFit();
     });
     $$('#lTab [data-open]').forEach(b => b.onclick = () => { location.hash = '#/lead?id=' + b.dataset.open; });
   };
   $$('.lp-tabs button').forEach(b => b.onclick = () => { lp.tab = b.dataset.lt; paintTab(); });
   paintTab();
   $('#lBack').onclick = () => { location.hash = '#/crm'; };
-  $('#lName').onchange = e => { l.name = e.target.value.trim(); touch(); paintTab(); };
+  $('#lName').onchange = e => { const v = e.target.value.trim(); if (v === l.name) return; logField(l, 'name', l.name, v); l.name = v; touch(); paintTab(); paintTl(); };
   $('#lName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
   $('#lStage').onchange = e => { setStage(l, e.target.value); rerender(); };
   if ($('#lDel')) $('#lDel').onclick = () => {
@@ -1384,6 +1395,9 @@ function renderLead(params) {
           <div class="tl-tb"><div class="tl-meta">${t.due ? fmtDT(t.due) : '—'} · Vazifa · ${esc(e.by || '')}</div><div class="tl-tt">${esc(t.text)}</div></div>
           ${!t.done && canEdit && t.id ? `<button class="itbtn" data-done="${t.id}">${SVG(ICO.check, 13)} Bajarildi</button>` : ''}</div>`; }
       if (e.t === 'done') return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} Vazifa bajarildi: <span class="fg">${esc(e.text)}</span></div>`;
+      // Ilm Town kabi: har bir oʻzgarish izi — eski qiymat → yangi qiymat
+      if (e.t === 'owner' || e.t === 'field') return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} ${esc(e.label || FIELD_LABEL[e.f] || 'Masʼul')}: <span class="fg2">${esc(fieldVal(e.f, e.from))}</span><span>→</span><span class="fg">${esc(fieldVal(e.f, e.to))}</span></div>`;
+      if (e.t === 'sys') return `<div class="tl-sys row">${fmtDT(e.at)} ${esc(first(e.by))} ${esc(e.text)}</div>`;
       return `<div class="tl-note">${avatar(e.by || '?', 34)}<div class="tl-nb"><div class="tl-meta">${fmtDT(e.at)} · Zametka · ${esc(e.by || '')}</div><div class="tl-text">${esc(e.text)}</div></div></div>`;
     }).join('');
     $$('#lTl [data-done]').forEach(b => b.onclick = () => {
@@ -2366,6 +2380,7 @@ function openFbForm(d, formId) {
       const sample = { full_name: 'Sinov Mijoz', phone_number: '+998 90 000 00 00', email: 'sinov@example.com', city: 'Toshkent', custom_rooms: '2 xonali', custom_budget: '55000' };
       const lead = { id: uid(), name: '', phone: '', source: 'Facebook', interest: '', budget: 0, stage: draft.stage || 'new', manager: db.managers[0] || '', createdAt: today(), updatedAt: today(), note: '', by: 'Facebook: ' + draft.name, tags: [...draft.tags] };
       for (const [q, target] of Object.entries(draft.map)) { if (!target) continue; const v = sample[q]; if (target === 'budget') lead.budget = +v || 0; else if (target === 'note') lead.note = [lead.note, v].filter(Boolean).join('; '); else lead[target] = v; }
+      lead.events = []; lead.tasks = []; addEvent(lead, 'create', '', { by: lead.by });
       db.leads.unshift(lead); save(); closeModal(); toast('Sinov lidi CRMʼga tushdi'); location.hash = '#/crm';
     });
     $('#fbRm', body) && ($('#fbRm', body).onclick = () => { if (!confirm(`"${draft.name}" formasini oʻchirasizmi?`)) return; const s = intState(d.key); intSave(d.key, { forms: (s?.forms || []).filter(f => f.id !== draft.id) }); closeModal(); back(); });
@@ -2433,6 +2448,7 @@ async function renderInbox(params) {
     $('#ibxLead').onclick = async () => {
       if (lead) { location.hash = '#/crm'; return; }
       const nl = { id: uid(), name: c.name, phone: /^\+/.test(c.handle || '') ? c.handle : '', source: 'Telegram', interest: '', budget: 0, stage: 'new', manager: me?.name || db.managers[0] || '', createdAt: today(), updatedAt: today(), note: c.handle && !/^\+/.test(c.handle) ? `Telegram: ${c.handle}` : '', by: me?.name || '' };
+      nl.events = []; nl.tasks = []; addEvent(nl, 'create', '');
       db.leads.unshift(nl); save();
       try { await api('/api/inbox/link', { method: 'POST', body: JSON.stringify({ c: c.id, leadId: nl.id }) }); c.leadId = nl.id; } catch { }
       toast('Lid yaratildi'); drawChat();
