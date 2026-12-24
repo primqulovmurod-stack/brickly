@@ -440,6 +440,99 @@ async function handle(req) {
     return json(r.body, r.status);
   }
 
+  /* ===== Inbox: Telegram yozishmalari (Ilm Town store/sendText/saveOutgoing bo'yicha) =====
+     t/<mijoz>/inbox.json — suhbatlar ro'yxati; t/<mijoz>/msgs/<suhbat>.json — xabarlar (oxirgi 500 ta).
+     Suhbat egasi — Telegram'ni ulagan xodim; admin hamma suhbatni ko'radi, qolganlar faqat o'zinikini. */
+  const tgPath = login => `t/${T}/tg/${login}.json`;
+  const inboxPath = `t/${T}/inbox.json`;
+  const msgsPath = id => `t/${T}/msgs/${id}.json`;
+  const canSee = c => s.role === 'admin' || c.owner === s.login;
+  async function applyTg(login, batches) {
+    const ib = await readJson(inboxPath, { convs: [] });
+    for (const b of batches) {
+      const id = `tg_${login}_${b.peer}`;
+      let c = ib.convs.find(x => x.id === id);
+      // CRM'da hali yo'q chat faqat mijozning o'zi yozganda paydo bo'ladi
+      if (!c && !b.messages.some(x => x.from === 'them')) continue;
+      const old = await readJson(msgsPath(id), []);
+      const byId = new Map(old.map(x => [String(x.id), x]));
+      const incomingNew = b.messages.filter(x => x.from === 'them' && !byId.has(String(x.id)));
+      for (const x of b.messages) byId.set(String(x.id), { ...byId.get(String(x.id)), ...x });
+      const all = [...byId.values()].sort((a, z) => String(a.at).localeCompare(String(z.at))).slice(-500);
+      await writeBlob(msgsPath(id), JSON.stringify(all));
+      if (!c) { c = { id, channel: 'telegram', owner: login, unread: 0, createdAt: new Date().toISOString() }; ib.convs.push(c); }
+      const last = all[all.length - 1];
+      const lastMine = [...all].reverse().find(x => x.from === 'me');
+      Object.assign(c, {
+        name: b.name, handle: b.handle, peer: b.peer, accessHash: b.accessHash || c.accessHash,
+        lastAt: last.at, lastText: last.text, lastFrom: last.from,
+        // telefondan javob yozilsa — chat o'qilgan hisoblanadi
+        unread: lastMine && lastMine.at >= last.at ? 0 : (c.unread || 0) + incomingNew.length,
+      });
+    }
+    await writeBlob(inboxPath, JSON.stringify(ib));
+  }
+
+  if (path === '/api/inbox' && m === 'GET') {
+    const [ib, acc] = await Promise.all([readJson(inboxPath, { convs: [] }), readJson(tgPath(s.login), null)]);
+    return json({
+      convs: ib.convs.filter(canSee).sort((a, z) => String(z.lastAt || '').localeCompare(String(a.lastAt || ''))),
+      tg: acc ? { status: acc.status, name: acc.name || '', username: acc.username || '', error: acc.error || null, syncedAt: acc.syncedAt || null } : null,
+      configured: !!(process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_HASH),
+    });
+  }
+  if (path === '/api/inbox/messages' && m === 'GET') {
+    const id = String(url.searchParams.get('c') || '');
+    const ib = await readJson(inboxPath, { convs: [] });
+    const c = ib.convs.find(x => x.id === id);
+    if (!c || !canSee(c)) return err(404, 'Suhbat topilmadi');
+    return json({ conv: c, messages: await readJson(msgsPath(id), []) });
+  }
+  if ((path === '/api/inbox/read' || path === '/api/inbox/link') && m === 'POST') {
+    const b = await body(req);
+    const ib = await readJson(inboxPath, { convs: [] });
+    const c = ib.convs.find(x => x.id === b.c);
+    if (!c || !canSee(c)) return err(404, 'Suhbat topilmadi');
+    if (path === '/api/inbox/read') { if (!c.unread) return json({ ok: true }); c.unread = 0; }
+    else c.leadId = String(b.leadId || '').slice(0, 40) || undefined;
+    await writeBlob(inboxPath, JSON.stringify(ib));
+    return json({ ok: true });
+  }
+  if (path === '/api/telegram/sync' && m === 'POST') {
+    const acc = await readJson(tgPath(s.login), null);
+    if (!acc || acc.status !== 'active') return json({ skipped: true });
+    if ((acc.lockUntil || 0) > Date.now() || (acc.syncedAt && Date.now() - acc.syncedAt < 4000)) return json({ skipped: true });
+    await writeBlob(tgPath(s.login), JSON.stringify({ ...acc, lockUntil: Date.now() + 50000 }));
+    const { telegramSync } = await import('../lib/telegram.js');
+    try {
+      const r = await telegramSync({ acc, secret: SECRET, saveAcc: a => writeBlob(tgPath(s.login), JSON.stringify({ ...a, lockUntil: 0 })), apply: batches => applyTg(s.login, batches) });
+      return json(r);
+    } catch (e) { return err(502, e.message); }
+  }
+  if (path === '/api/telegram/send' && m === 'POST') {
+    const b = await body(req);
+    const text = String(b.text || '').trim();
+    if (!text) return err(400, 'Boʻsh xabar');
+    if (text.length > 4096) return err(400, 'Xabar juda uzun (4096 belgigacha)');
+    const ib = await readJson(inboxPath, { convs: [] });
+    const c = ib.convs.find(x => x.id === b.c);
+    if (!c || !canSee(c)) return err(404, 'Suhbat topilmadi');
+    // javob suhbat kelgan akkauntdan ketadi (admin boshqa xodimning chatiga yozsa ham)
+    const acc = await readJson(tgPath(c.owner), null);
+    if (acc?.status !== 'active') return err(409, 'Telegram akkaunt ulanmagan');
+    const { telegramSend } = await import('../lib/telegram.js');
+    try {
+      const r = await telegramSend({ acc, peer: c.peer, accessHash: c.accessHash, text, secret: SECRET });
+      const msg = { id: r.id, from: 'me', text, at: r.at, by: s.name || s.login };
+      const msgs = await readJson(msgsPath(c.id), []);
+      await writeBlob(msgsPath(c.id), JSON.stringify([...msgs, msg].slice(-500)));
+      const ib2 = await readJson(inboxPath, { convs: [] });
+      const c2 = ib2.convs.find(x => x.id === c.id);
+      if (c2) { Object.assign(c2, { lastAt: msg.at, lastText: text, lastFrom: 'me', unread: 0 }); await writeBlob(inboxPath, JSON.stringify(ib2)); }
+      return json({ message: msg });
+    } catch (e) { return err(502, e.message); }
+  }
+
   // Fayl yuklash (3D mebel .glb, rasmlar) — maxfiy Blob, mijozning oʻz papkasida, faqat oʻz xodimlari oʻqiydi
   if (path === '/api/upload' && m === 'POST') {
     if (!ROLES[s.role].write.includes('plans')) return err(403, 'Ruxsat yoʻq');
