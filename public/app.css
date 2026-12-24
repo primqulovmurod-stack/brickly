@@ -680,6 +680,9 @@ main:has(#crmBoard),main:has(.view3d){height:100vh;min-height:0}
 #view:has(#crmBoard){display:flex;flex-direction:column;min-height:0;padding-bottom:0}
 #view:has(#crmBoard) .crm-board{flex:1 1 auto;height:auto;min-height:300px;padding-bottom:4px;margin-bottom:0}
 #view:has(#crmBoard) .crm-board::-webkit-scrollbar{height:10px}
+/* Shisha/yengil rejim: CRM ustunlari pastki cheti sidebar pastki cheti bilan bir tekisda */
+body.glass main:has(#crmBoard),body.lite main:has(#crmBoard){height:calc(100vh - 32px)}
+body.glass #view:has(#crmBoard) .crm-board,body.lite #view:has(#crmBoard) .crm-board{margin-bottom:-14px}
 body.no-title #view:has(.view3d){padding-bottom:14px}
 /* 3D: boshqaruv tugmalari oyna ichida, tepada */
 .view3d .v3-bar{position:absolute;top:14px;left:14px;right:14px;z-index:3;margin:0;pointer-events:none}
