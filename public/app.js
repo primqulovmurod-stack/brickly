@@ -1418,6 +1418,7 @@ const BGS = [
 ];
 const BG_OLD = { none: 'grafit', iliq: 'atirgul', lavanda: 'aurora', yalpiz: 'aurora', shom: 'atirgul', tun: 'okean' };
 if (BG_OLD[prefs.bg]) prefs.bg = BG_OLD[prefs.bg];
+prefs.lite = false; // "Yengil rejim" olib tashlangan — shisha uslub doim yoqiq
 const LANGS = [['uz', 'Oʻzbekcha', 'Uzbek'], ['ru', 'Русский', 'Russian'], ['en', 'English', 'Ingliz']];
 
 const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1664,8 +1665,6 @@ function openSettings(tab = 'profile') {
           <div><div class="set-sec">Rejim</div>
             <div class="pill-seg">${[['light', 'Kunduzgi', SI.sun], ['dark', 'Tungi', SI.moon], ['auto', 'Tizim', SI.monitor]].map(([k, l, ic]) => `<button class="${prefs.theme === k ? 'on' : ''}" data-th="${k}">${SVG(ic, 15)} ${l}</button>`).join('')}</div></div>
         </div>
-        <div class="set-sec">Yengil rejim</div>
-        <label class="switch-row"><input type="checkbox" id="liteSw" ${prefs.lite ? 'checked' : ''}><span class="switch"></span><span>Shisha effektlarisiz — eski yoki kuchsiz kompyuterlarda sayt tezroq ishlaydi</span></label>
         <div class="set-sec">Fon</div>
         <div class="bg-tiles">${BGS.map(([k, l, css]) => `<button class="bgt ${prefs.bg === k ? 'on' : ''}" data-bg="${k}"><span class="bgt-sw" style="background-image:${css}"><i></i></span><span class="bgt-l">${l}</span></button>`).join('')}
           <label class="bgt ${prefs.bg === 'custom' ? 'on' : ''}" ${custom ? 'data-bg="custom"' : ''}><span class="bgt-sw ${custom ? '' : 'bgt-up'}" ${custom ? `style="background-image:url('${custom}')"` : ''}>${custom ? '<i></i>' : SVG(SI.image, 22)}</span>
@@ -1673,7 +1672,6 @@ function openSettings(tab = 'profile') {
         ${custom ? `<button class="btn sm ghost" id="bgDel" style="margin-top:10px">${SVG(SI.trash, 14)} Rasmni oʻchirish</button>` : ''}`;
       $$('[data-th]', body).forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; savePrefs(); applyTheme(); show('look'); });
       $$('[data-lg]', body).forEach(b => b.onclick = () => { if (prefs.lang === b.dataset.lg) return; prefs.lang = b.dataset.lg; savePrefs(); applyLang(); show('look'); });
-      $('#liteSw', body).onchange = e => { prefs.lite = e.target.checked; savePrefs(); applyBg(); };
       $$('button[data-bg]', body).forEach(b => b.onclick = () => { prefs.bg = b.dataset.bg; savePrefs(); applyBg(); show('look'); });
       const up = $('label.bgt', body);
       // oʻz rasmi bor boʻlsa, bosilganda avval uni tanlaydi; qayta bosilsa yangi rasm soʻraydi
