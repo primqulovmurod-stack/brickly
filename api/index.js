@@ -57,16 +57,26 @@ async function log(s, action, tenant = s?.tenant) {
 /* ---------- Maxfiy kalitlar (avtomatik, Blob'da) ---------- */
 let SECRET = process.env.SESSION_SECRET || '';
 let SETUP_CODE = process.env.BRICKLY_SETUP_CODE || '';
+let OWNER_KEY = '';   // maxfiy admin havolasi kaliti (64 belgi) — havolani bosgan kishi platforma egasi boʻlib kiradi
+const newOwnerKey = () => crypto.randomBytes(48).toString('base64url');
 async function ensureConfig() {
-  if (SECRET.length >= 32 && SETUP_CODE) return;
+  if (SECRET.length >= 32 && SETUP_CODE && OWNER_KEY) return;
   let cfg = await readJson('config.json', null);
-  if (!cfg?.sessionSecret || !cfg?.setupCode) {
-    cfg = { sessionSecret: crypto.randomBytes(48).toString('base64url'), setupCode: crypto.randomBytes(6).toString('hex').toUpperCase() };
+  if (!cfg?.sessionSecret || !cfg?.setupCode || !cfg?.ownerKey) {
+    cfg = { sessionSecret: cfg?.sessionSecret || crypto.randomBytes(48).toString('base64url'), setupCode: cfg?.setupCode || crypto.randomBytes(6).toString('hex').toUpperCase(), ownerKey: cfg?.ownerKey || newOwnerKey() };
     await writeBlob('config.json', JSON.stringify(cfg));
   }
   if (SECRET.length < 32) SECRET = cfg.sessionSecret;
   if (!SETUP_CODE) SETUP_CODE = cfg.setupCode;
+  OWNER_KEY = cfg.ownerKey;
 }
+async function rotateOwnerKey() {
+  const cfg = await readJson('config.json', {});
+  cfg.ownerKey = newOwnerKey();
+  await writeBlob('config.json', JSON.stringify(cfg));
+  OWNER_KEY = cfg.ownerKey;
+}
+const ownerLink = req => `${new URL(req.url).origin}/api/owner-link?k=${OWNER_KEY}`;
 
 /* ---------- Parol va sessiya ---------- */
 const hashPw = (pw, salt) => crypto.pbkdf2Sync(String(pw), Buffer.from(salt, 'base64'), 100000, 32, 'sha256').toString('base64');
@@ -74,9 +84,9 @@ const newSalt = () => crypto.randomBytes(16).toString('base64');
 const setPw = (u, pw) => { u.salt = newSalt(); u.hash = hashPw(pw, u.salt); };
 const sign = data => crypto.createHmac('sha256', SECRET).update(data).digest('base64url');
 const eq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-function makeCookie(u) {
-  const payload = Buffer.from(JSON.stringify({ login: u.login, role: u.role, tenant: u.tenant || null, exp: Date.now() + SESSION_HOURS * 3600e3 })).toString('base64url');
-  return `bsid=${payload}.${sign(payload)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}`;
+function makeCookie(u, hours = SESSION_HOURS) {
+  const payload = Buffer.from(JSON.stringify({ login: u.login, role: u.role, tenant: u.tenant || null, k: u.role === 'owner' ? OWNER_KEY.slice(0, 8) : undefined, exp: Date.now() + hours * 3600e3 })).toString('base64url');
+  return `bsid=${payload}.${sign(payload)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${hours * 3600}`;
 }
 const CLEAR_COOKIE = 'bsid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
 async function getSession(req, users, tenants) {
@@ -86,6 +96,8 @@ async function getSession(req, users, tenants) {
   if (!payload || !sig || !eq(sign(payload), sig)) return null;
   let s; try { s = JSON.parse(Buffer.from(payload, 'base64url').toString()); } catch { return null; }
   if (!(s.exp > Date.now()) || !ROLES[s.role]) return null;
+  // Admin havolasi yangilansa — eski havola orqali ochilgan barcha egasi sessiyalari bekor
+  if (s.role === 'owner' && s.k !== OWNER_KEY.slice(0, 8)) return null;
   // foydalanuvchi yoki mijoz oʻchirilgan / bloklangan / roli oʻzgargan boʻlsa sessiya bekor
   const u = users.find(x => x.login === s.login);
   if (!u || !u.active || u.role !== s.role || (u.tenant || null) !== (s.tenant || null)) return null;
@@ -140,10 +152,25 @@ async function handle(req) {
   if (path === '/api/me' && m === 'GET') {
     const s = await getSession(req, users, tenants);
     if (s) return json(await meJson(s, users));
-    if (users.some(u => u.role === 'owner')) return json({ user: null });
-    // Platforma egasi hali yoʻq: sozlash kodi faqat Vercel → Logs da koʻrinadi
-    console.log(`BRICKLY SETUP CODE: ${SETUP_CODE}`);
-    return json({ setup: true, needCode: true });
+    // Platforma egasi hali kirmagan boʻlsa — maxfiy admin havolasi faqat Vercel → Logs da koʻrinadi
+    if (!users.some(u => u.role === 'owner')) console.log(`BRICKLY ADMIN LINK: ${ownerLink(req)}`);
+    return json({ user: null });
+  }
+
+  // Maxfiy admin havolasi: ?k=<kalit> boʻlsa — parolsiz platforma egasi boʻlib kiradi.
+  // Kalitsiz ochilsa — havola qaytadan Vercel Logs ga yoziladi (yoʻqotib qoʻyilgan boʻlsa tiklash uchun).
+  if (path === '/api/owner-link' && m === 'GET') {
+    const k = String(url.searchParams.get('k') || '');
+    if (!k) {
+      console.log(`BRICKLY ADMIN LINK: ${ownerLink(req)}`);
+      return new Response('Admin havolasi Vercel → brickly → Logs sahifasiga yozildi ("BRICKLY ADMIN LINK" qatori).', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+    }
+    if (!eq(k, OWNER_KEY)) { await log(null, 'admin havolasi: notoʻgʻri kalit', null); await slow(800); return new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } }); }
+    let u = users.find(x => x.role === 'owner');
+    if (!u) { u = { login: 'owner', name: 'Platforma egasi', role: 'owner', tenant: null, active: true, createdAt: nowTashkent() }; await saveUsers([...users, u]); }
+    if (!u.active) { u.active = true; await saveUsers(users); }
+    await log(u, 'admin havolasi orqali kirdi', null);
+    return new Response(null, { status: 302, headers: { Location: '/#/admin', 'Set-Cookie': makeCookie(u, 24 * 30), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
 
   if (path === '/api/setup' && m === 'POST') {
@@ -163,7 +190,7 @@ async function handle(req) {
     const b = await body(req);
     const key = String(b.login || '').trim().toLowerCase();
     const u = users.find(x => x.login === key);
-    if (u && eq(hashPw(b.password || '', u.salt), u.hash)) {
+    if (u && u.hash && u.salt && eq(hashPw(b.password || '', u.salt), u.hash)) {
       if (!u.active) { await slow(400); return err(403, 'Hisobingiz bloklangan. Administratorga murojaat qiling.'); }
       const t = u.tenant ? tenants.find(x => x.id === u.tenant) : null;
       if (u.tenant && (!t || !t.active)) { await slow(400); return err(403, 'Kompaniyangiz hisobi faol emas. Brickly bilan bogʻlaning.'); }
@@ -264,6 +291,12 @@ async function handle(req) {
       return json({ ok: true });
     }
     if (sub === 'log' && m === 'GET') return json((await readJson('log.json', [])).slice(-300).reverse());
+    if (sub === 'link' && m === 'GET') return json({ link: ownerLink(req) });
+    if (sub === 'link/rotate' && m === 'POST') {
+      await rotateOwnerKey();
+      await log(s, 'admin havolasi yangilandi (eskisi bekor qilindi)', null);
+      return json({ link: ownerLink(req) }, 200, { 'Set-Cookie': makeCookie(users.find(x => x.login === s.login), 24 * 30) });
+    }
     return err(404, 'Topilmadi');
   }
 

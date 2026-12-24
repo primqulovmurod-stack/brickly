@@ -1672,14 +1672,22 @@ function credsModal(title, company, login, password) {
 }
 async function renderAdmin() {
   VIEW.innerHTML = '<div class="muted">Yuklanmoqda…</div>';
-  let tenants = [], log = [];
-  try { [tenants, log] = await Promise.all([api('/api/owner/tenants'), api('/api/owner/log')]); }
+  let tenants = [], log = [], link = '';
+  try { [tenants, log, { link }] = await Promise.all([api('/api/owner/tenants'), api('/api/owner/log'), api('/api/owner/link')]); }
   catch (e) { VIEW.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
   const q = (renderAdmin.q || '').toLowerCase();
   const list = tenants.filter(t => !q || (t.name + ' ' + t.adminLogin + ' ' + t.note).toLowerCase().includes(q))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const totalUsers = tenants.reduce((s, t) => s + t.users, 0);
   VIEW.innerHTML = `
+  <div class="card" style="margin-bottom:16px">
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+      <div><h3 style="margin:0">Sizning admin havolangiz</h3>
+        <div class="muted" style="font-size:13px;margin-top:4px">Shu havolani bosganda login va parolsiz Admin panelga kirasiz. <b>Hech kimga bermang</b> — havolasi bor odam hamma mijozlarni boshqara oladi. Brauzerda “Zakladka”ga saqlab qoʻying.</div></div>
+      <div style="display:flex;gap:8px"><button class="btn primary" id="copyLink">📋 Nusxa olish</button><button class="btn danger" id="rotLink">↻ Yangi havola</button></div>
+    </div>
+    <input id="ownerLink" readonly value="${esc(link)}" style="width:100%;margin-top:12px;font-family:monospace;font-size:12px" onfocus="this.select()">
+  </div>
   <div class="kpis">
     <div class="kpi"><div class="l">Mijozlar</div><div class="v">${tenants.length}</div><div class="s">kompaniya</div></div>
     <div class="kpi"><div class="l">Faol</div><div class="v" style="color:#16a34a">${tenants.filter(t => t.active).length}</div></div>
@@ -1712,6 +1720,11 @@ async function renderAdmin() {
       return `<tr><td style="white-space:nowrap">${esc(t)}</td><td>${esc(lg)}</td><td style="${/xato|notoʻgʻri/.test(act) ? 'color:var(--sold)' : ''}">${esc(act)}</td></tr>`; }).join('') || '<tr><td colspan=3 class="muted">Boʻsh</td></tr>'}</table>
   </div>`;
   const byId = id => tenants.find(t => t.id === id);
+  $('#copyLink').onclick = async () => { try { await navigator.clipboard.writeText($('#ownerLink').value); toast('Havola nusxalandi — xavfsiz joyda saqlang'); } catch { $('#ownerLink').select(); toast('Belgilandi — Ctrl+C bosing'); } };
+  $('#rotLink').onclick = async () => {
+    if (!confirm('Yangi admin havolasi yaratilsinmi? Eski havola darhol ishlamay qoladi (masalan, u tarqalib ketgan boʻlsa).')) return;
+    try { const r = await api('/api/owner/link/rotate', { method: 'POST' }); $('#ownerLink').value = r.link; toast('Yangi havola tayyor — uni saqlab qoʻying'); } catch (e) { toast(e.message); }
+  };
   $('#tq').onchange = e => { renderAdmin.q = e.target.value.trim(); rerender(); };
   $('#addTenant').onclick = () => formModal('Yangi mijoz — kirish ochish', [
     { name: 'name', label: 'Kompaniya nomi', required: true, full: true },
