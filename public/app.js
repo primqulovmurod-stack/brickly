@@ -1418,7 +1418,7 @@ const BGS = [
 ];
 const BG_OLD = { none: 'grafit', iliq: 'atirgul', lavanda: 'aurora', yalpiz: 'aurora', shom: 'atirgul', tun: 'okean' };
 if (BG_OLD[prefs.bg]) prefs.bg = BG_OLD[prefs.bg];
-prefs.lite = false; // "Yengil rejim" olib tashlangan — shisha uslub doim yoqiq
+prefs.lite = true; // Sayt doim shishasiz (yengil) rejimda — blur effektlarisiz, tez ishlaydi
 const LANGS = [['uz', 'Oʻzbekcha', 'Uzbek'], ['ru', 'Русский', 'Russian'], ['en', 'English', 'Ingliz']];
 
 const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
