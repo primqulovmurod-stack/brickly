@@ -396,7 +396,7 @@ function dashHeader(page = 'dashboard') {
     <div class="crm-searchbar dash-search">${SVG(ICO.search, 17)}<input id="dq" placeholder="Mijoz, shartnoma yoki lidni qidirish…" autocomplete="off">
       <button class="fbtn ${dash.scope !== 'all' ? 'on' : ''}" id="dqF" type="button">${SVG(ICO.filter, 15)} Filtr${dash.scope !== 'all' ? '<b>1</b>' : ''}</button>
       <div class="fpop dpop-sm" id="dqPop"><div class="fstat-h">Qayerdan qidirish</div>
-        ${scopes.map(([k, l]) => `<label class="dradio"><input type="radio" name="dqs" value="${k}" ${dash.scope === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+        ${scopes.map(([k, l]) => `<label class="dradio"><input type="radio" name="dqs" value="${k}" ${dash.scope === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
       <div class="dres" id="dRes"></div>
     </div>
     <span class="sp"></span>
@@ -1844,7 +1844,7 @@ async function renderUsers() {
       <p class="hint">Ruxsatlar serverda tekshiriladi: masalan, omborchi shartnomalar maʼlumotini umuman olmaydi va oʻzgartira olmaydi.</p>
     </div>
   </div>
-  <div class="card" style="margin-top:16px;padding:0;overflow:auto;max-height:420px">
+  <div class="card" style="margin-top:16px;padding:0;overflow-x:auto">
     <div style="padding:16px 16px 0"><h3>Faoliyat jurnali (oxirgi 300)</h3></div>
     <table><tr><th>Vaqt</th><th>Login</th><th>Rol</th><th>Harakat</th></tr>
     ${log.map(l => { const [t, lg, rl, ...a] = String(l).split('\t'); const act = a.join(' ');
@@ -1934,7 +1934,10 @@ const I18N_ROWS = [
   ['Administrator (rahbar)', 'Администратор (руководитель)', 'Administrator (owner)'], ['Sotuv menejeri', 'Менеджер продаж', 'Sales manager'], ['Kassir', 'Кассир', 'Cashier'], ['Omborchi', 'Кладовщик', 'Storekeeper'],
   ['Saqlanmoqda…', 'Сохранение…', 'Saving…'], ['Saqlandi ✓', 'Сохранено ✓', 'Saved ✓'], ['Yangilandi ↻', 'Обновлено ↻', 'Updated ↻'],
   // sozlamalar oynasi
-  ['Profil', 'Профиль', 'Profile'], ['Interfeys', 'Интерфейс', 'Interface'], ['Til', 'Язык', 'Language'],
+  ['Profil', 'Профиль', 'Profile'], ['Interfeys', 'Интерфейс', 'Interface'], ['Til', 'Язык', 'Language'], ['Xavfsizlik', 'Безопасность', 'Security'],
+  ['Joriy parol', 'Текущий пароль', 'Current password'], ['Yangi parol', 'Новый пароль', 'New password'], ['Takrorlang', 'Повторите', 'Repeat'], ['Parolni saqlash', 'Сохранить пароль', 'Save password'],
+  ['Yangi parol kamida 6 belgidan iborat boʻlsin.', 'Новый пароль — не менее 6 символов.', 'New password must be at least 6 characters.'],
+  ['Parollar mos emas', 'Пароли не совпадают', 'Passwords do not match'], ['Parol oʻzgartirildi', 'Пароль изменён', 'Password changed'],
   ['Ismingiz va rasmingiz menyuda va hamkasblaringizga koʻrinadi.', 'Ваше имя и фото видны в меню и коллегам.', 'Your name and photo appear in the menu and to colleagues.'],
   ['Rasm yuklash', 'Загрузить фото', 'Upload photo'], ['Rasmni oʻchirish', 'Удалить фото', 'Remove photo'],
   ['JPG, PNG yoki WEBP. Rasm 256×256 ga kichraytiriladi.', 'JPG, PNG или WEBP. Фото уменьшается до 256×256.', 'JPG, PNG or WEBP. The photo is resized to 256×256.'],
@@ -2088,6 +2091,7 @@ const SI = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1"/>',
 };
 
 function openSettings(tab = 'profile') {
@@ -2097,7 +2101,8 @@ function openSettings(tab = 'profile') {
   const m = openModal(`<button class="x" data-close>✕</button>
     <div class="set-wrap"><aside class="set-nav"><div class="set-title">Sozlamalar</div>
       <button data-t="profile">${SVG(SI.user, 17)}<span>Profil</span></button>
-      <button data-t="look">${SVG(SI.palette, 17)}<span>Interfeys</span></button></aside>
+      <button data-t="look">${SVG(SI.palette, 17)}<span>Interfeys</span></button>
+      <button data-t="security">${SVG(SI.lock, 17)}<span>Xavfsizlik</span></button></aside>
     <section class="set-body" id="setBody"></section></div>`, true);
   m.classList.add('set-modal');
   const body = $('#setBody', m);
@@ -2156,6 +2161,20 @@ function openSettings(tab = 'profile') {
       };
       const del = $('#bgDel', body);
       if (del) { del.onclick = () => { localStorage.removeItem(BGIMG_KEY); if (prefs.bg === 'custom') prefs.bg = 'none'; savePrefs(); applyBg(); show('look'); }; }
+    } else if (t === 'security') {
+      body.innerHTML = `<h3>Parolni oʻzgartirish</h3><p class="muted set-sub">Yangi parol kamida 6 belgidan iborat boʻlsin.</p>
+        <form class="form" id="pwForm"><label class="full">Joriy parol<input name="old" type="password" required autocomplete="current-password"></label>
+          <label>Yangi parol<input name="new" type="password" required minlength="6" autocomplete="new-password"></label>
+          <label>Takrorlang<input name="new2" type="password" required minlength="6" autocomplete="new-password"></label>
+          <div class="actions" style="grid-column:1/-1;margin:0"><button class="btn primary" id="pwSave">Parolni saqlash</button></div></form>`;
+      const f = $('#pwForm', body);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        if (f.new.value !== f.new2.value) { toast(T('Parollar mos emas')); f.new2.focus(); return; }
+        const btn = $('#pwSave', body); btn.disabled = true;
+        try { await api('/api/password', { method: 'POST', body: JSON.stringify({ old: f.old.value, new: f.new.value }) }); f.reset(); toast(T('Parol oʻzgartirildi')); }
+        catch (er) { toast(er.message); } finally { btn.disabled = false; }
+      };
     } else {
       body.innerHTML = `<h3>Til</h3><p class="muted set-sub">Interfeys tili</p>
         <div class="lang-list">${LANGS.map(([k, l, sub]) => `<button class="lango ${prefs.lang === k ? 'on' : ''}" data-lg="${k}" data-noi18n><span class="lcode">${k.toUpperCase()}</span><span class="lname"><b>${l}</b><small>${sub}</small></span><span class="lchk">${SVG(SI.check, 16)}</span></button>`).join('')}</div>`;
@@ -2550,7 +2569,7 @@ async function renderInbox(params) {
 /* ================= ADMIN PANEL (platforma egasi) ================= */
 function credsModal(title, company, login, password) {
   const site = location.origin;
-  const text = `Brickly — ${company}\nSayt: ${site}\nLogin: ${login}\nParol: ${password}\n\nBirinchi kirishda parolni oʻzgartiring (pastdagi ism → Parolni oʻzgartirish).`;
+  const text = `Brickly — ${company}\nSayt: ${site}\nLogin: ${login}\nParol: ${password}\n\nBirinchi kirishda parolni oʻzgartiring (pastdagi ism → Sozlamalar → Xavfsizlik).`;
   const m = openModal(`<h3>${title}</h3>
     <p class="muted">Bu maʼlumotlarni mijozga yuboring. <b>Parol faqat hozir koʻrinadi</b> — keyin uni koʻrib boʻlmaydi, faqat yangisini berish mumkin.</p>
     <div class="kv" style="grid-template-columns:1fr">
@@ -2768,13 +2787,6 @@ async function init() {
     db = null; VIEW.innerHTML = ''; showLogin();
   };
   $('#btnSettings').onclick = () => openSettings();
-  $('#btnPass').onclick = () => formModal('Parolni oʻzgartirish', [
-    { name: 'old', label: 'Joriy parol', type: 'password', required: true, full: true }, { name: 'new', label: 'Yangi parol', type: 'password', required: true }, { name: 'new2', label: 'Takrorlang', type: 'password', required: true },
-  ], v => {
-    if (v.new !== v.new2) { toast('Parollar mos emas'); return false; }
-    api('/api/password', { method: 'POST', body: JSON.stringify({ old: v.old, new: v.new }) }).then(() => { closeModal(); toast('Parol oʻzgartirildi'); }).catch(e => toast(e.message));
-    return false;
-  });
   window.addEventListener('hashchange', route);
   let r = null;
   try { r = await api('/api/me'); } catch { authCard('<h2>Server bilan aloqa yoʻq</h2><p class="muted">server.ps1 ishga tushirilganini tekshiring.</p>'); return; }
