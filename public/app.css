@@ -1145,3 +1145,21 @@ html[data-theme="dark"] .cal-nav:hover:not(:disabled){background:#1f2430}
 .lpage .lp-cnote{font-size:13px;color:var(--it-muted,var(--muted));padding:10px 2px;line-height:1.5}
 .lpage .lp-cnote a{color:var(--brand,#f97316);font-weight:600}
 .lpage .lp-cto{font-size:12px;color:var(--it-muted,var(--muted))}
+
+/* Chap menyu — o'ng tarafdagi vidjet panellari (Lid sahifasi) bilan bir xil shisha dizayn va qoronguligi */
+.sidebar{--sb-glass:rgba(255,255,255,.52);--sb-border:rgba(255,255,255,.78);--sb-inset:rgba(255,255,255,.9);--sb-line:rgba(15,20,35,.08);--sb-line2:rgba(15,20,35,.14);--sb-control:rgba(255,255,255,.6);--sb-control-h:rgba(255,255,255,.9);
+  --sb-shadow:0 1px 1px rgba(10,20,40,.04),0 10px 30px -8px rgba(10,20,40,.12),0 30px 60px -30px rgba(10,20,40,.18);--sb-fg:#0c0f16;--sb-fg2:rgba(16,20,32,.72);--sb-muted:rgba(16,20,32,.5)}
+html[data-theme="dark"] .sidebar{--sb-glass:rgba(28,30,38,.46);--sb-border:rgba(255,255,255,.12);--sb-inset:rgba(255,255,255,.14);--sb-line:rgba(255,255,255,.08);--sb-line2:rgba(255,255,255,.14);--sb-control:rgba(255,255,255,.07);--sb-control-h:rgba(255,255,255,.13);
+  --sb-shadow:0 1px 1px rgba(0,0,0,.3),0 12px 34px -10px rgba(0,0,0,.55),0 30px 70px -30px rgba(0,0,0,.7);--sb-fg:#f3f5fa;--sb-fg2:rgba(236,240,252,.78);--sb-muted:rgba(226,232,248,.5)}
+body.lite .sidebar,body.glass .sidebar,html[data-theme="dark"] body.lite .sidebar{background:var(--sb-glass);border:1px solid var(--sb-border);box-shadow:inset 0 1px 0 var(--sb-inset),var(--sb-shadow);border-radius:28px;color:var(--sb-fg2)}
+.sidebar .logo{color:var(--sb-fg)}
+.sidebar #nav::before{color:var(--sb-muted)}
+.sidebar #nav a{color:var(--sb-fg2)}
+.sidebar #nav a i{color:var(--sb-muted)}
+.sidebar #nav a:hover{background:var(--sb-control-h);color:var(--sb-fg)}
+html[data-theme="dark"] .sidebar #nav a:hover{background:var(--sb-control)}
+.sidebar #nav a:hover i{color:var(--sb-fg2)}
+.sidebar .side-foot{border-top-color:var(--sb-line)}
+.sidebar .me,body.glass .sidebar .me{background:var(--sb-control);border:1px solid var(--sb-line2);box-shadow:inset 0 1px 0 var(--sb-inset);color:var(--sb-fg)}
+.sidebar .me:hover{background:var(--sb-control-h);border-color:var(--sb-line2)}
+@media (max-width:900px){body.lite .sidebar,body.glass .sidebar,html[data-theme="dark"] body.lite .sidebar{border-radius:0;border-width:0 0 1px}}
